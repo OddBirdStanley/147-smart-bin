@@ -71,3 +71,15 @@ the build check runs after that merge.
   L1 and L2 syntax-checked their C with host gcc against IDF headers. That is not a
   real build: nothing has been compiled with the ESP toolchain, and nothing has run
   on hardware or a phone. L3 (secure element) is still running.
+- 2026-11-04: L3 merged. The owner answered Q1–Q4 and Q12, and the secure element
+  was switched off and left out of the build. The fit lane is merged:
+  - The Mega driver is removed. The Mini 2MP Plus is the default camera, using
+    Arducam's own OV2640 tables (PICO_SPI_CAM).
+  - The board settings are now 4 MB flash with two OTA slots and no PSRAM.
+  - Frame buffers are sized for internal RAM. The RAM budget is an estimate, and
+    the boot log prints the real figures.
+  - Six mismatches between the mock and the API, and three in the viewer, are fixed.
+  - Results on main: 56 host checks, 689 SE checks and 15 mock tests pass, plus
+    host-gcc syntax checks. There is still no real build.
+- The toolchain will be `cam/idfbox.sh`, a bwrap box the owner runs. It is being
+  written.

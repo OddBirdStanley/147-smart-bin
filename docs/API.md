@@ -42,7 +42,9 @@ X-Timestamp-Us: <capture time, µs since boot, decimal>\r\n
   can serve the stream from a second port, and `/stream` then answers `302` to it.
   The viewer always requests `/stream` and follows the redirect.
 - If the camera is in error, the response is `503` with the `text/plain` body
-  `camera error`, and `/api/status` says why.
+  `camera error`, and `/api/status` says why. If the camera fails during an open
+  stream, the stream ends with the closing boundary `--smartbinframe--`.
+- Only the `viewer limit reached` 503 sends `Retry-After`.
 - The viewer matches on these two body strings, so they are part of the contract.
 
 ## `GET /capture`
@@ -75,8 +77,13 @@ Implementations may add more.
 - `wifi.mode` is `"sta"` (joined a network) or `"ap"` (the bin's own access point).
   `ssid` is the joined network's name in STA mode, or the bin's own AP name in AP mode.
   `rssi` is `null` in AP mode.
-- `camera.error` is `null` or a short string, e.g. `"ESP_ERR_NOT_FOUND"`.
+- `camera.error` is `null` or a short string, e.g. `"ESP_ERR_NOT_FOUND"`. Until the
+  driver is up it is `"starting"`, with `ok: false`.
 - `camera.fps` is measured over the last few seconds, not configured.
+- Optional extra fields from the firmware: `device.min_free_heap`,
+  `device.largest_free_block`, `camera.frame_buf_bytes`, `camera.frame_buf_psram`.
+- The default build has the secure element off (the chip is not fitted), so it
+  reports `"se": {"enabled": false}`.
 - `se.enabled` is `false` when the firmware is built without the secure element. In
   that case the other `se` fields may be missing. When it is enabled but no chip
   answers, `present` is `false` and the chip fields are `null`. `revision` and `serial` are hex
