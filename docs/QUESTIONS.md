@@ -5,7 +5,7 @@ default, and every default is a Kconfig option (`idf.py menuconfig`).
 
 | # | Question | Default until answered |
 |---|---|---|
-| Q1 | ~~Which ESP32 chip and board?~~ **Answered 2026-11-04:** classic ESP32, no PSRAM. Still open: flash size (2 MB or more is needed; a DevKitC usually has 4 MB). | 2 MB flash layout (fits 2 MB and 4 MB) |
+| Q1 | ~~Which ESP32 chip and board?~~ **Answered 2026-11-04:** classic ESP32, no PSRAM, 4 MB flash, 320 KB RAM (the classic ESP32's DRAM figure, by our reading). | 4 MB flash layout |
 | Q2 | ~~Which Arducam module?~~ **Answered 2026-11-04:** Arducam Mini 2MP Plus (OV2640). | Mini 2MP Plus is the default model |
 | Q3 | ~~Wiring?~~ **Answered 2026-11-04:** the DevKitC defaults are correct, everything at 3.3 V. Still open: external I2C pull-ups? | SCLK 18, MISO 19, MOSI 23, CS 5, SDA 21, SCL 22 |
 | Q4 | ATECC608A part: blank (ATECC608A-MAHDA), Trust&Go (TNGTLS), TrustFLEX (TFLXTLS), or a module? Has anyone configured or locked it? **2026-11-04: not installed yet.** | Secure element switched off (`SMARTBIN_SE_ENABLE=n`) |
