@@ -1,0 +1,78 @@
+menu "Smart bin: network & stream"
+
+    config SMARTBIN_HOSTNAME
+        string "Hostname (DHCP and mDNS <hostname>.local)"
+        default "smartbin"
+        help
+            Letters, digits and '-' only, 1-32 characters. The viewer is at
+            http://<hostname>.local/ where the phone resolves mDNS, and at
+            the IP address printed on the serial log everywhere.
+
+    comment "WiFi credentials belong in firmware/sdkconfig.secrets (git-ignored), not in sdkconfig.defaults."
+
+    config SMARTBIN_WIFI_STA_SSID
+        string "Network to join (STA SSID; empty = access point only)"
+        default ""
+        help
+            The WiFi network the bin joins. If it is empty, or joining fails
+            within the timeout below, the bin starts its own access point.
+
+    config SMARTBIN_WIFI_STA_PASSWORD
+        string "Network password (STA)"
+        default ""
+        help
+            Empty for an open network. With a password, only WPA2 or newer
+            networks are accepted.
+
+    config SMARTBIN_WIFI_STA_TIMEOUT_S
+        int "Seconds to try joining before falling back to the access point"
+        default 15
+        range 3 300
+
+    config SMARTBIN_WIFI_AP_SSID
+        string "Access point SSID"
+        default "smartbin-"
+        help
+            SSID of the bin's own access point. With the option below on,
+            the last two bytes of the AP MAC are appended (smartbin-A1B2),
+            so two bins never share an SSID.
+
+    config SMARTBIN_WIFI_AP_SSID_APPEND_MAC
+        bool "Append the MAC suffix to the access point SSID"
+        default y
+
+    config SMARTBIN_WIFI_AP_PASSWORD
+        string "Access point password (empty = OPEN access point)"
+        default ""
+        help
+            8-63 characters for WPA2. Empty starts an OPEN access point that
+            anyone in range can join and watch the camera on; the firmware
+            logs a loud warning in that case. Any other length fails the
+            build.
+
+    config SMARTBIN_WIFI_AP_CHANNEL
+        int "Access point channel"
+        default 6
+        range 1 13
+
+    config SMARTBIN_WIFI_AP_MAX_STA
+        int "Access point: max phones connected at once"
+        default 4
+        range 1 10
+
+    config SMARTBIN_STREAM_MAX_CLIENTS
+        int "Max concurrent /stream viewers"
+        default 2
+        range 1 8
+        help
+            One worker task (about 4 KB of stack) per viewer. A viewer over
+            the cap gets 503 with Retry-After: 2. All viewers share the two
+            frame buffers, so a slow viewer slows the others down until its
+            send timeout drops it.
+
+    config SMARTBIN_STREAM_SEND_TIMEOUT_S
+        int "Seconds a viewer may take to receive one frame before it is dropped"
+        default 5
+        range 1 30
+
+endmenu
