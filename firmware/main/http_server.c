@@ -204,7 +204,9 @@ static void stream_serve(httpd_req_t *req, int fd, unsigned idx)
         }
         sent++;
     }
-    ESP_LOGI(TAG, "stream %u: ended after %lu frames (%s)", idx, (unsigned long)sent, why);
+    ESP_LOGI(TAG, "stream %u: ended after %lu frames (%s); worker stack: %u of %d bytes never used",
+             idx, (unsigned long)sent, why, (unsigned)uxTaskGetStackHighWaterMark(NULL),
+             STREAM_WORKER_STACK);
 }
 
 static void stream_worker(void *arg)

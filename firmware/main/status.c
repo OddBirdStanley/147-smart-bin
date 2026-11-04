@@ -8,6 +8,7 @@
 
 #include "camera_task.h"
 #include "esp_app_desc.h"
+#include "esp_heap_caps.h"
 #include "esp_idf_version.h"
 #include "esp_system.h"
 #include "esp_timer.h"
@@ -33,6 +34,8 @@ int status_build_json(char *buf, size_t cap)
     s.uptime_s = (uint32_t)(esp_timer_get_time() / 1000000);
     s.free_heap = esp_get_free_heap_size();
     s.min_free_heap = esp_get_minimum_free_heap_size();
+    s.largest_free_block =
+        (uint32_t)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
 
     wifi_status_t w;
     wifi_get_status(&w);

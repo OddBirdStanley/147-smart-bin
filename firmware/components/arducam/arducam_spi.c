@@ -1,10 +1,9 @@
 /*
  * arducam_spi.c - SPI access to an Arducam FIFO controller. See arducam_spi.h.
  *
- * Written for this project. The framing (write bit 0x80, burst command 0x3C,
- * the Mega's dummy bytes) follows the MIT-licensed Arducam Mega SDK and
- * Arducam's register documentation; see THIRD_PARTY.md. No upstream code is
- * copied here. Untested on hardware.
+ * Written for this project. The framing (write bit 0x80, burst command 0x3C)
+ * is the ArduChip's SPI interface as Arducam's libraries use it; see
+ * THIRD_PARTY.md. No upstream code is copied here. Untested on hardware.
  */
 #include <stdbool.h>
 #include <string.h>
@@ -113,8 +112,8 @@ void arducam_spi_detach(void)
  * cannot stall it. ESP-IDF's SPI calls only wait on that hardware completion
  * and on the bus lock, and spi_device_acquire_bus() only accepts
  * portMAX_DELAY. Nothing else is on this SPI bus in this design, so the lock
- * is never contended. The waits that can really hang (capture done, the
- * Mega's sensor-I2C idle flag, SCCB) all have explicit timeouts.
+ * is never contended. The waits that can really hang (capture done, SCCB)
+ * all have explicit timeouts.
  */
 
 esp_err_t arducam_spi_write_reg(uint8_t addr, uint8_t val)

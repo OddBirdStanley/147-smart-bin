@@ -2,13 +2,14 @@
  * arducam_spi.h - SPI access to an Arducam FIFO controller (private to this
  * component).
  *
- * Both supported modules put a small controller (ArduChip CPLD on the Mini,
- * an FPGA on the Mega) on SPI. Both use the same framing:
+ * The Mini 2MP Plus puts a small controller (the ArduChip CPLD) on SPI, in
+ * front of the OV2640 and an 8 MB frame FIFO. Its framing:
  *   register write: CS low, (addr | 0x80), value, CS high
  *   register read:  CS low, addr, [read_dummy bytes], value, CS high
  *   FIFO burst:     CS low, 0x3C, [burst_dummy bytes], data..., CS high
- * They differ in the dummy bytes, the register map and the capture flow,
- * which live in the two driver files.
+ * The Mini uses no dummy bytes; the parameters stay so that another Arducam
+ * SPI module could reuse this layer. The register map and capture flow live
+ * in arducam_mini_2mp_plus.c.
  *
  * One module is attached at a time. Not thread-safe: camera.h guarantees a
  * single caller.
@@ -22,7 +23,7 @@
 /* Largest single SPI transfer. board.h guarantees max_transfer_sz >= 4096. */
 #define ARDUCAM_SPI_CHUNK 4096
 
-/* Burst FIFO read command, same on the Mini and the Mega. */
+/* Burst FIFO read command of the ArduChip. */
 #define ARDUCAM_CMD_BURST_FIFO_READ 0x3C
 
 typedef struct {

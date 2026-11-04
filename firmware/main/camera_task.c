@@ -30,9 +30,6 @@ static const camera_driver_t *const s_drv = &camera_driver_testpattern;
 #elif CONFIG_SMARTBIN_CAMERA_ARDUCAM_MINI_2MP_PLUS
 static const camera_driver_t *const s_drv = &camera_driver_arducam_mini_2mp_plus;
 #define CAMERA_FIXED_QVGA 0
-#elif CONFIG_SMARTBIN_CAMERA_ARDUCAM_MEGA
-static const camera_driver_t *const s_drv = &camera_driver_arducam_mega;
-#define CAMERA_FIXED_QVGA 0
 #else
 #error "No camera model selected (Kconfig SMARTBIN_CAMERA_MODEL)"
 #endif
@@ -122,7 +119,11 @@ static void camera_task(void *arg)
                 vTaskDelay(pdMS_TO_TICKS(CAMERA_RETRY_MS));
                 continue;
             }
-            ESP_LOGI(TAG, "%s ready", s_drv->name);
+            /* The name is read after init: camera.h lets a driver refine it
+             * there. The stack figure is the low-water mark so far, which
+             * includes the driver's init path. */
+            ESP_LOGI(TAG, "%s ready (camera task stack: %u of %d bytes never used)", s_drv->name,
+                     (unsigned)uxTaskGetStackHighWaterMark(NULL), CAMERA_TASK_STACK);
             ready = true;
             fails = 0;
             last_logged = ESP_OK;
@@ -181,7 +182,6 @@ esp_err_t camera_task_start(void)
         }
         fps_meter_reset(&s_fps);
     }
-    ESP_LOGI(TAG, "model: %s", s_drv->name);
     esp_err_t err = frame_broker_init(CONFIG_SMARTBIN_CAMERA_FRAME_BUF_SIZE);
     if (err != ESP_OK) {
         set_state(CAM_ERROR, err);

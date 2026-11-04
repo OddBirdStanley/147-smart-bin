@@ -8,11 +8,23 @@
 
     python3 tools/mock_bin.py                 # http://127.0.0.1:8080/
     python3 tools/mock_bin.py --fps 5 --max-clients 1
-    python3 tools/mock_bin.py --no-se         # se.enabled = false
-    python3 tools/mock_bin.py --camera-error  # /stream and /capture answer 503
+    python3 tools/mock_bin.py --se present    # secure element fields filled in
+    python3 tools/mock_bin.py --se absent     # enabled, no chip: present=false, nulls
+    python3 tools/mock_bin.py --camera-error  # /stream and /capture answer 503 "camera error"
+    python3 tools/mock_bin.py --start-delay 10  # camera.error "starting", /capture "no frame yet"
 
 Options: `--host` (127.0.0.1), `--port` (8080), `--fps` (10), `--max-clients` (2),
-`--no-se`, `--camera-error`. Stop with Ctrl-C.
+`--se off|absent|present` (off, like the firmware's default build without the
+secure element), `--no-se` (same as `--se off`), `--camera-error`,
+`--start-delay` seconds (0). Stop with Ctrl-C.
+
+The mock follows the firmware where the contract leaves room: the 503 bodies
+are the exact strings with no newline, only `viewer limit reached` has
+`Retry-After: 2`, `/capture` carries `X-Frame-Seq` and `X-Timestamp-Us`, a
+stream ends with the closing delimiter `--smartbinframe--` when the camera
+fails, hex is upper case, and `/api/status` has the firmware's extra fields
+(`device.min_free_heap`, `device.largest_free_block`,
+`camera.frame_buf_bytes`, `camera.frame_buf_psram`) with made-up values.
 
 ## View from a phone
 
@@ -25,12 +37,14 @@ authentication, so only do this on a network you trust.
     python3 -m unittest discover -s tools/tests -v
 
 The tests bind 127.0.0.1 on an ephemeral port. If `node` is installed, one test also
-runs `node --check` on the page's inline script (skipped otherwise).
+runs `node --check` on the page's inline script (skipped otherwise). Another
+checks that the page's script contains the contract strings it matches on.
 
 ## What is not verified
 
 The viewer page has not been tried on a real phone (iOS Safari, Android Chrome) or in
 any browser by this lane. Only the mock and the page's JavaScript syntax are tested.
-Untested: rotation layout, fullscreen, snapshot download, the stall and
+Untested: rotation layout, fullscreen, snapshot download and its error text,
+the "Camera starting" and camera error messages, the stall and
 reconnect behaviour, and following a `302` from `/stream` to another port
 (a cross-port redirect may make the 503 message probe fall back to a generic message).

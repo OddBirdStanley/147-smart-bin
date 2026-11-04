@@ -84,9 +84,6 @@ class TestMock(Base):
                        "fps": (int, float), "frames": int, "dropped": int,
                        "last_frame_bytes": int},
             "stream": {"clients": int, "max_clients": int},
-            "se": {"enabled": bool, "present": bool, "i2c_addr": str,
-                   "revision": str, "serial": str, "config_locked": bool,
-                   "data_locked": bool, "variant": str},
         }
         for sec, fields in spec.items():
             for k, t in fields.items():
@@ -94,6 +91,11 @@ class TestMock(Base):
                 self.assertIsInstance(s[sec][k], t, f"{sec}.{k}")
         self.assertIn("error", s["camera"])
         self.assertIsNone(s["camera"]["error"])
+        # Default matches the firmware default: built without the SE.
+        self.assertEqual(s["se"], {"enabled": False})
+        # Extras the firmware also sends.
+        for k in ("min_free_heap", "largest_free_block"):
+            self.assertIsInstance(s["device"][k], int, k)
 
     def test_stream_parts(self):
         c = self.conn()
@@ -126,6 +128,36 @@ class TestMock(Base):
         self.assertEqual(r.getheader("Content-Type"), "image/jpeg")
         self.assertEqual(r.getheader("Cache-Control"), "no-store")
         self.assertEqual(body[:2], b"\xff\xd8")
+        self.assertGreater(int(r.getheader("X-Frame-Seq")), 0)
+        self.assertGreater(int(r.getheader("X-Timestamp-Us")), 0)
+        self.assertEqual(int(r.getheader("Content-Length")), len(body))
+
+    def test_camera_error_mid_stream(self):
+        c = self.conn()
+        c.request("GET", "/stream")
+        r = c.getresponse()
+        read_part(r)
+        self.srv.smartbin.set_camera_error(True)
+        # Parts already in flight may follow; then the closing delimiter.
+        for _ in range(100):
+            line = r.fp.readline()
+            if line.startswith(b"--smartbinframe--"):
+                break
+            if line.strip() == b"--smartbinframe":
+                hdr = {}
+                while True:
+                    h = r.fp.readline().strip()
+                    if not h:
+                        break
+                    k, v = h.decode().split(":", 1)
+                    hdr[k.strip()] = v.strip()
+                r.fp.read(int(hdr["Content-Length"]) + 2)
+        else:
+            self.fail("no closing delimiter")
+        self.assertEqual(line, b"--smartbinframe--\r\n")
+        c.close()
+        r2, body = self.get("/stream")
+        self.assertEqual((r2.status, body), (503, b"camera error"))
 
     def test_404(self):
         self.assertEqual(self.get("/nope")[0].status, 404)
@@ -145,7 +177,8 @@ class TestCap(Base):
         r2 = c2.getresponse()
         self.assertEqual(r2.status, 503)
         self.assertEqual(r2.getheader("Retry-After"), "2")
-        self.assertIn(b"viewer limit reached", r2.read())
+        self.assertEqual(r2.getheader("Content-Type"), "text/plain")
+        self.assertEqual(r2.read(), b"viewer limit reached")
         c2.close()
         c1.close()
 
@@ -155,27 +188,91 @@ class TestCameraError(Base):
 
     def test_error(self):
         for p in ("/stream", "/capture"):
-            self.assertEqual(self.get(p)[0].status, 503, p)
+            r, body = self.get(p)
+            self.assertEqual(r.status, 503, p)
+            self.assertEqual(body, b"camera error", p)
+            self.assertEqual(r.getheader("Content-Type"), "text/plain", p)
+            # The firmware sends Retry-After only with the viewer limit.
+            self.assertIsNone(r.getheader("Retry-After"), p)
         cam = self.status()["camera"]
         self.assertFalse(cam["ok"])
         self.assertIsInstance(cam["error"], str)
+
+
+class TestStarting(Base):
+    kw = {"start_delay": 60}
+
+    def test_starting(self):
+        r, body = self.get("/capture")
+        self.assertEqual((r.status, body), (503, b"no frame yet"))
+        self.assertIsNone(r.getheader("Retry-After"))
+        cam = self.status()["camera"]
+        self.assertIs(cam["ok"], False)
+        self.assertEqual(cam["error"], "starting")
+        self.assertEqual(cam["frames"], 0)
 
 
 class TestNoSe(Base):
     kw = {"se": False}
 
     def test_no_se(self):
-        self.assertIs(self.status()["se"]["enabled"], False)
+        self.assertEqual(self.status()["se"], {"enabled": False})
+
+
+class TestSeAbsent(Base):
+    kw = {"se": "absent"}
+
+    def test_se_absent(self):
+        se = self.status()["se"]
+        self.assertIs(se["enabled"], True)
+        self.assertIs(se["present"], False)
+        for k in ("i2c_addr", "revision", "serial", "config_locked",
+                  "data_locked", "variant"):
+            self.assertIn(k, se)
+            self.assertIsNone(se[k], k)
+
+
+class TestSePresent(Base):
+    kw = {"se": "present"}
+
+    def test_se_present(self):
+        se = self.status()["se"]
+        spec = {"enabled": bool, "present": bool, "i2c_addr": str,
+                "revision": str, "serial": str, "config_locked": bool,
+                "data_locked": bool, "variant": str}
+        for k, t in spec.items():
+            self.assertIsInstance(se[k], t, k)
+        self.assertIs(se["present"], True)
+        # Hex with no separators; the firmware prints upper case.
+        for k in ("revision", "serial"):
+            self.assertRegex(se[k], r"^[0-9A-F]+$", k)
+        self.assertRegex(se["i2c_addr"], r"^0x[0-9A-F]{2}$")
+
+
+class TestBadSe(unittest.TestCase):
+    def test_bad_mode(self):
+        with self.assertRaises(ValueError):
+            mock_bin.Bin(se="maybe")
 
 
 class TestPageScript(unittest.TestCase):
+    def script(self):
+        html = mock_bin.INDEX.read_text()
+        a = html.index("<script>") + 8
+        return html[a:html.index("</script>", a)]
+
+    def test_contract_strings(self):
+        """The page matches the API's body and error strings (docs/API.md)."""
+        js = self.script()
+        for needle in ("/viewer limit reached/", "/camera error/",
+                       '"starting"', "/capture", "/stream", "/api/status"):
+            self.assertIn(needle, js)
+
     def test_node_check(self):
         node = shutil.which("node")
         if not node:
             self.skipTest("node not installed")
-        html = mock_bin.INDEX.read_text()
-        a = html.index("<script>") + 8
-        js = html[a:html.index("</script>", a)]
+        js = self.script()
         with tempfile.TemporaryDirectory() as d:
             p = Path(d) / "page.js"
             p.write_text(js)

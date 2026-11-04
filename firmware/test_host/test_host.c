@@ -153,6 +153,7 @@ static status_snapshot_t sample_snapshot(void)
     s.uptime_s = 123;
     s.free_heap = 123456;
     s.min_free_heap = 100000;
+    s.largest_free_block = 90112;
     s.wifi_mode = "sta";
     s.ssid = "home";
     s.ip = "192.168.1.50";
@@ -191,7 +192,8 @@ static void test_status_full(void)
     int n = status_json_format(b, sizeof(b), &s);
     const char *want =
         "{\"device\":{\"name\":\"smartbin\",\"fw_version\":\"0.1.0\",\"idf_version\":\"v5.5.6\","
-        "\"chip\":\"esp32\",\"uptime_s\":123,\"free_heap\":123456,\"min_free_heap\":100000},"
+        "\"chip\":\"esp32\",\"uptime_s\":123,\"free_heap\":123456,\"min_free_heap\":100000,"
+        "\"largest_free_block\":90112},"
         "\"wifi\":{\"mode\":\"sta\",\"ssid\":\"home\",\"ip\":\"192.168.1.50\",\"rssi\":-61},"
         "\"camera\":{\"model\":\"Test pattern\",\"ok\":true,\"error\":null,\"width\":320,"
         "\"height\":240,\"fps\":9.8,\"frames\":1234,\"dropped\":0,\"last_frame_bytes\":7100,"
@@ -268,6 +270,7 @@ static void test_status_escaping(void)
     s.uptime_s = UINT32_MAX;
     s.free_heap = UINT32_MAX;
     s.min_free_heap = UINT32_MAX;
+    s.largest_free_block = UINT32_MAX;
     s.frames = UINT32_MAX;
     s.dropped = UINT32_MAX;
     s.fps_x10 = UINT32_MAX;

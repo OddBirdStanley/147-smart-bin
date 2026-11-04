@@ -22,6 +22,7 @@ typedef struct {
     uint32_t uptime_s;
     uint32_t free_heap;
     uint32_t min_free_heap;        /* extra field */
+    uint32_t largest_free_block;   /* extra field: internal 8-bit RAM */
 
     /* wifi */
     const char *wifi_mode;         /* "sta" or "ap" */

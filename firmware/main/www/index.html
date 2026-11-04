@@ -63,7 +63,7 @@ function layout(){
   cam.style.transform="translate(-50%,-50%) rotate("+rot+"deg)";
 }
 function setRot(r){rot=((r%360)+360)%360;$("br").innerHTML="Rotate "+rot+"&deg;";ls("rot",String(rot));layout()}
-cam.addEventListener("load",function(){fails=0;layout();if(!errMsg)showMsg("")});
+cam.addEventListener("load",function(){fails=0;layout();if(!errMsg||errMsg==="starting")showMsg("")});
 addEventListener("resize",layout);
 
 /* stream */
@@ -78,7 +78,10 @@ function probe(){
   fetch("/stream",{cache:"no-store",signal:ac&&ac.signal}).then(function(r){
     if(r.status===503){return r.text().then(function(t){
       t=(t||"").trim();
-      showMsg(/limit/i.test(t)?t:(errMsg?"Camera error: "+errMsg:"Stream unavailable (503). "+t))})}
+      /* the two 503 bodies are part of docs/API.md */
+      if(/viewer limit reached/i.test(t))showMsg("Viewer limit reached, retrying");
+      else if(/camera error/i.test(t))showMsg("Camera error"+(errMsg&&errMsg!=="starting"?": "+errMsg:""));
+      else showMsg("Stream unavailable (503). "+t)})}
     if(ac)ac.abort();
     showMsg("Stream interrupted, retrying");
   }).catch(function(){showMsg("Stream unavailable, retrying")});
@@ -100,7 +103,9 @@ $("bp").onclick=function(){
 $("bs").onclick=function(){
   var b=this;b.disabled=true;
   fetch("/capture",{cache:"no-store"}).then(function(r){
-    if(!r.ok)throw new Error("HTTP "+r.status);return r.blob()
+    /* a 503 body says why: "no frame yet" or "camera error" */
+    if(!r.ok)return r.text().then(function(t){throw new Error((t||"").trim()||"HTTP "+r.status)},function(){throw new Error("HTTP "+r.status)});
+    return r.blob()
   }).then(function(bl){
     var a=document.createElement("a"),u=URL.createObjectURL(bl);
     a.href=u;a.download="smartbin-"+new Date().toISOString().replace(/[:.]/g,"-")+".jpg";
@@ -131,10 +136,12 @@ function up(s){s=+s||0;var d=Math.floor(s/86400),h=Math.floor(s%86400/3600),m=Ma
 function render(s){
   var w=s.wifi||{},c=s.camera||{},t=s.stream||{},d=s.device||{},e=s.se||{},h="";
   h+="<h2>WiFi</h2>"+dl([["Mode",v(w.mode)+(w.mode==="ap"?" (bin's own network)":"")],["SSID",v(w.ssid)],["IP",v(w.ip)],["RSSI",w.rssi==null?"n/a":esc(w.rssi)+" dBm"]]);
-  h+="<h2>Camera</h2>"+dl([["Model",v(c.model)],["OK",yn(c.ok)],["Error",c.error?'<span class="bad">'+v(c.error)+"</span>":"none"],
+  h+="<h2>Camera</h2>"+dl([["Model",v(c.model)],["OK",yn(c.ok)],["Error",c.error==="starting"?"none (starting)":c.error?'<span class="bad">'+v(c.error)+"</span>":"none"],
     ["Size",v(c.width)+" x "+v(c.height)],["FPS",c.fps==null?"n/a":(+c.fps).toFixed(1)],["Frames",v(c.frames)],["Dropped",v(c.dropped)]]);
   h+="<h2>Stream</h2>"+dl([["Clients",v(t.clients)+" / "+v(t.max_clients)]]);
-  h+="<h2>Device</h2>"+dl([["Name",v(d.name)],["Firmware",v(d.fw_version)],["Uptime",up(d.uptime_s)],["Free heap",v(d.free_heap)]]);
+  h+="<h2>Device</h2>"+dl([["Name",v(d.name)],["Firmware",v(d.fw_version)],["Uptime",up(d.uptime_s)],["Free heap",v(d.free_heap)]].concat(
+    d.min_free_heap==null?[]:[["Lowest free heap",v(d.min_free_heap)]],
+    d.largest_free_block==null?[]:[["Largest free block",v(d.largest_free_block)]]));
   h+="<h2>Secure element</h2>";
   if(e.enabled===false)h+="<p>Not enabled in this firmware build.</p>";
   else h+=dl([["Present",yn(e.present)],["Variant",v(e.variant)],["Serial",v(e.serial)],["Config locked",yn(e.config_locked)],["Data locked",yn(e.data_locked)]]);
@@ -148,8 +155,9 @@ function poll(){
     if(live.textContent.indexOf("Cannot")===0)live.textContent="";
     var c=s.camera||{};
     errMsg=c.error||"";
+    if(errMsg==="starting"){showMsg("Camera starting");lastFrames=null;stale=0;return}
     if(errMsg||c.ok===false){showMsg("Camera error: "+(errMsg||"not ok"));lastFrames=null;stale=0;return}
-    if(msg.textContent.indexOf("Camera error")===0)showMsg("");
+    if(/^Camera (error|starting)/.test(msg.textContent))showMsg("");
     if(paused)return;
     if(lastFrames!==null&&c.frames===lastFrames){
       if(++stale>=2){stale=0;fails=0;live.textContent="Stream stalled, reconnecting.";connect(true)}

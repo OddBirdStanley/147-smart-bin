@@ -65,7 +65,11 @@ menu "Smart bin: network & stream"
         default 2
         range 1 8
         help
-            One worker task (about 4 KB of stack) per viewer. A viewer over
+            One worker task (4 KB of stack) per viewer, plus up to roughly
+            10 KB of TCP and WiFi buffers per viewer while frames are in
+            flight (an estimate). Without PSRAM, more than 3 viewers is
+            unlikely to fit next to the frame buffers (also an estimate; see
+            "RAM budget (estimated)" in firmware/README.md). A viewer over
             the cap gets 503 with Retry-After: 2. All viewers share the two
             frame buffers, so a slow viewer slows the others down until its
             send timeout drops it.

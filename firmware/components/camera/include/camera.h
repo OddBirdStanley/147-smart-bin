@@ -33,7 +33,7 @@ typedef struct {
     /*
      * Human-readable model, e.g. "Arducam Mini 2MP Plus (OV2640)". A driver
      * may refine it during init (e.g. the detected sensor), so read it after
-     * init.
+     * init. Both current drivers keep a fixed name.
      */
     const char *name;
 
@@ -62,7 +62,6 @@ typedef struct {
 extern const camera_driver_t camera_driver_testpattern;
 /* Implemented by components/arducam (L2). */
 extern const camera_driver_t camera_driver_arducam_mini_2mp_plus;
-extern const camera_driver_t camera_driver_arducam_mega;
 
 static inline uint16_t camera_framesize_width(camera_framesize_t fs)
 {

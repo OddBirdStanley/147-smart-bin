@@ -11,16 +11,30 @@ ROOT = Path(__file__).resolve().parent.parent
 INDEX = ROOT / "firmware" / "main" / "www" / "index.html"
 FRAMES = ROOT / "firmware" / "components" / "testpattern" / "frames"
 BOUNDARY = "smartbinframe"
+SE_MODES = ("off", "absent", "present")
 
 
 class Bin:
     """Shared state: a producer thread plays the role of the frame broker."""
 
-    def __init__(self, fps=10.0, max_clients=2, se=True, camera_error=False):
+    def __init__(self, fps=10.0, max_clients=2, se="off", camera_error=False,
+                 start_delay=0.0):
         self.fps = float(fps)
         self.max_clients = max_clients
+        # se: "off" (built without it, the firmware default), "absent"
+        # (enabled, no chip answers) or "present". True/False still mean
+        # "present"/"off".
+        if se is True:
+            se = "present"
+        elif se is False or se is None:
+            se = "off"
+        if se not in SE_MODES:
+            raise ValueError(f"se must be one of {SE_MODES}")
         self.se = se
         self.camera_error = camera_error
+        # Seconds before the first frame; until then camera.error is
+        # "starting", as on the firmware before the camera driver is up.
+        self.start_delay = float(start_delay)
         self.frames = [p.read_bytes() for p in sorted(FRAMES.glob("frame_*.jpg"))]
         if not self.frames:
             raise SystemExit(f"no frames found in {FRAMES}")
@@ -41,6 +55,15 @@ class Bin:
         with self.cond:
             self.cond.notify_all()
 
+    def starting(self):
+        return time.monotonic() - self.t0 < self.start_delay
+
+    def set_camera_error(self, on):
+        """Switch the simulated camera error on or off while running."""
+        with self.cond:
+            self.camera_error = bool(on)
+            self.cond.notify_all()
+
     def now_us(self):
         return int((time.monotonic() - self.t0) * 1e6) + 1_000_000
 
@@ -49,7 +72,7 @@ class Bin:
         nxt = time.monotonic()
         while not self.stop.is_set():
             nxt += period
-            if not self.camera_error:
+            if not self.camera_error and not self.starting():
                 with self.cond:
                     self.seq += 1
                     self.latest = (self.seq, self.now_us(),
@@ -87,7 +110,12 @@ class Bin:
             fps = 0.0
             if len(st) >= 2 and not self.camera_error:
                 fps = round((len(st) - 1) / (st[-1] - st[0]), 1)
-            err = "ESP_ERR_NOT_FOUND" if self.camera_error else None
+            if self.camera_error:
+                err = "ESP_ERR_NOT_FOUND"
+            elif self.latest is None and self.starting():
+                err = "starting"
+            else:
+                err = None
             frames = self.seq
             last = len(self.latest[2]) if self.latest else 0
             clients = self.clients
@@ -95,17 +123,24 @@ class Bin:
             "device": {"name": "smartbin-mock", "fw_version": "0.1.0-mock",
                        "idf_version": "mock", "chip": "pc",
                        "uptime_s": int(time.monotonic() - self.t0),
-                       "free_heap": 123456},
+                       "free_heap": 123456,
+                       # extras the firmware also sends (not in the contract)
+                       "min_free_heap": 101234, "largest_free_block": 90112},
             "wifi": {"mode": "sta", "ssid": "mock", "ip": "127.0.0.1", "rssi": -61},
             "camera": {"model": "Test pattern", "ok": err is None, "error": err,
                        "width": 320, "height": 240, "fps": fps,
-                       "frames": frames, "dropped": 0, "last_frame_bytes": last},
+                       "frames": frames, "dropped": 0, "last_frame_bytes": last,
+                       "frame_buf_bytes": 32768, "frame_buf_psram": False},
             "stream": {"clients": clients, "max_clients": self.max_clients},
             "se": {"enabled": False},
         }
-        if self.se:
+        if self.se == "absent":
+            d["se"] = {"enabled": True, "present": False, "i2c_addr": None,
+                       "revision": None, "serial": None, "config_locked": None,
+                       "data_locked": None, "variant": None}
+        elif self.se == "present":
             d["se"] = {"enabled": True, "present": True, "i2c_addr": "0x35",
-                       "revision": "00006002", "serial": "0123456789abcdefEE",
+                       "revision": "00006002", "serial": "0123456789ABCDEFEE",
                        "config_locked": True, "data_locked": True,
                        "variant": "TNGTLS"}
         return d
@@ -139,24 +174,30 @@ class Handler(BaseHTTPRequestHandler):
                            json.dumps(b.status()).encode())
             elif path == "/capture":
                 fr = b.latest
-                if b.camera_error or fr is None:
-                    self._send(503, "text/plain", b"no frame\n")
+                if b.camera_error:
+                    self._send(503, "text/plain", b"camera error")
+                elif fr is None:
+                    self._send(503, "text/plain", b"no frame yet")
                 else:
-                    self._send(200, "image/jpeg", fr[2])
+                    self._send(200, "image/jpeg", fr[2],
+                               [("X-Frame-Seq", str(fr[0])),
+                                ("X-Timestamp-Us", str(fr[1]))])
             elif path == "/stream":
                 self._stream()
             else:
-                self._send(404, "text/plain", b"not found\n")
+                self._send(404, "text/plain", b"not found")
         except (BrokenPipeError, ConnectionResetError):
             self.close_connection = True
 
     def _stream(self):
         b = self.bin
+        # The 503 bodies are exact strings with no newline, as the firmware
+        # sends them; only the viewer limit carries Retry-After.
         if b.camera_error:
-            self._send(503, "text/plain", b"camera error\n", [("Retry-After", "2")])
+            self._send(503, "text/plain", b"camera error")
             return
         if not b.try_acquire():
-            self._send(503, "text/plain", b"viewer limit reached\n",
+            self._send(503, "text/plain", b"viewer limit reached",
                        [("Retry-After", "2")])
             return
         try:
@@ -172,6 +213,9 @@ class Handler(BaseHTTPRequestHandler):
                 fr = b.wait_frame(last)
                 if fr is None:
                     if b.camera_error:
+                        # Like the firmware: close the multipart body.
+                        self.wfile.write(f"--{BOUNDARY}--\r\n".encode())
+                        self.wfile.flush()
                         break
                     continue
                 last, ts, data = fr
@@ -202,12 +246,20 @@ def main():
     ap.add_argument("--port", type=int, default=8080)
     ap.add_argument("--fps", type=float, default=10)
     ap.add_argument("--max-clients", type=int, default=2)
-    ap.add_argument("--no-se", action="store_true", help="se.enabled=false")
+    ap.add_argument("--se", choices=SE_MODES, default="off",
+                    help="secure element: off (not built, the firmware "
+                         "default), absent (enabled, no chip) or present")
+    ap.add_argument("--no-se", action="store_true",
+                    help="same as --se off (kept for old scripts)")
     ap.add_argument("--camera-error", action="store_true",
                     help="simulate a camera error (/stream and /capture 503)")
+    ap.add_argument("--start-delay", type=float, default=0.0,
+                    help="seconds before the first frame (camera.error "
+                         "\"starting\" until then)")
     a = ap.parse_args()
     srv = make_server(a.host, a.port, fps=a.fps, max_clients=a.max_clients,
-                      se=not a.no_se, camera_error=a.camera_error)
+                      se="off" if a.no_se else a.se,
+                      camera_error=a.camera_error, start_delay=a.start_delay)
     shown = "127.0.0.1" if a.host in ("0.0.0.0", "") else a.host
     print(f"Mock bin on http://{shown}:{srv.server_address[1]}/")
     print("Note: to open it from a phone on the same WiFi, start with "

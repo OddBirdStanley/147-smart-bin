@@ -12,6 +12,7 @@
 #include "board.h"
 #include "camera_task.h"
 #include "esp_app_desc.h"
+#include "esp_heap_caps.h"
 #include "esp_idf_version.h"
 #include "esp_log.h"
 #include "http_server.h"
@@ -37,6 +38,21 @@ static void init_nvs(void)
     ESP_ERROR_CHECK(err);
 }
 
+/*
+ * Heap snapshot for the serial log, so the first boot on real hardware gives
+ * the numbers that firmware/README.md ("RAM budget (estimated)") can only
+ * estimate. Internal 8-bit RAM: what the frame buffers, stacks, WiFi and
+ * lwIP all come from on a board without PSRAM.
+ */
+static void log_heap(const char *stage)
+{
+    const uint32_t caps = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
+    ESP_LOGI(TAG, "heap %s: free %u, largest free block %u, lowest free so far %u",
+             stage, (unsigned)heap_caps_get_free_size(caps),
+             (unsigned)heap_caps_get_largest_free_block(caps),
+             (unsigned)heap_caps_get_minimum_free_size(caps));
+}
+
 static void log_url(void)
 {
     wifi_status_t w;
@@ -55,6 +71,7 @@ void app_main(void)
     ESP_LOGI(TAG, "%s %s, ESP-IDF %s, %s", app->project_name, app->version,
              esp_get_idf_version(), CONFIG_IDF_TARGET);
 
+    log_heap("at boot");
     init_nvs();
 
     esp_err_t err = board_init();
@@ -71,13 +88,17 @@ void app_main(void)
     ESP_LOGI(TAG, "secure element support not built in");
 #endif
 
+    /* Before WiFi on purpose: the two frame buffers are the largest blocks
+     * the firmware ever allocates, and the heap is least fragmented now. */
     err = camera_task_start();
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "camera task: %s (status will report it)", esp_err_to_name(err));
     }
+    log_heap("after the frame buffers");
 
     /* Without WiFi the device is unreachable: abort and reboot on failure. */
     ESP_ERROR_CHECK(wifi_start());
+    log_heap("after WiFi start");
 
     err = mdns_svc_start(HTTP_SERVER_PORT);
     if (err != ESP_OK) {
@@ -85,5 +106,6 @@ void app_main(void)
     }
 
     ESP_ERROR_CHECK(http_server_start());
+    log_heap("after HTTP start");
     log_url();
 }

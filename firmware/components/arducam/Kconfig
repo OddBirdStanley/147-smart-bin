@@ -5,11 +5,10 @@ menu "Smart bin: Arducam drivers"
         default 2000
         range 100 30000
         help
-            How long one capture waits for the module's capture-done flag
-            before returning ESP_ERR_TIMEOUT. Used by both the Mini 2MP Plus
-            and the Mega drivers. A capture waits for the next whole frame
-            from the sensor, so large sizes and dark scenes (long exposure)
-            take longer. The default is an estimate with headroom, not a
-            measurement.
+            How long one capture waits for the Mini 2MP Plus's capture-done
+            flag before returning ESP_ERR_TIMEOUT. A capture waits for the
+            next whole frame from the sensor, so large sizes and dark scenes
+            (long exposure) take longer. The default is an estimate with
+            headroom, not a measurement.
 
 endmenu
