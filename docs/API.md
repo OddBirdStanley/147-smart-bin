@@ -33,6 +33,7 @@ X-Timestamp-Us: <capture time, µs since boot, decimal>\r\n
 <JPEG bytes>\r\n
 ```
 
+- The body is raw multipart, not `Transfer-Encoding: chunked`.
 - A client gets each new frame once. It never gets the same frame twice in a row.
 - The number of concurrent stream clients has a cap (firmware: Kconfig
   `SMARTBIN_STREAM_MAX_CLIENTS`, default 2). A client over the cap gets
@@ -46,8 +47,10 @@ X-Timestamp-Us: <capture time, µs since boot, decimal>\r\n
 
 ## `GET /capture`
 
-The latest frame as a single `image/jpeg`, with `Cache-Control: no-store`. If no
-frame has been captured yet, the response is `503`.
+The latest frame as a single `image/jpeg`, with `Cache-Control: no-store`, plus
+the same `X-Frame-Seq` and `X-Timestamp-Us` headers as a stream part. If no frame has
+been captured yet, the response is `503` with the `text/plain` body `no frame yet`.
+If the camera is in error, the response is `503` with the body `camera error`.
 
 ## `GET /api/status`
 
@@ -75,7 +78,8 @@ Implementations may add more.
 - `camera.error` is `null` or a short string, e.g. `"ESP_ERR_NOT_FOUND"`.
 - `camera.fps` is measured over the last few seconds, not configured.
 - `se.enabled` is `false` when the firmware is built without the secure element. In
-  that case the other `se` fields may be missing. `revision` and `serial` are hex
+  that case the other `se` fields may be missing. When it is enabled but no chip
+  answers, `present` is `false` and the chip fields are `null`. `revision` and `serial` are hex
   strings with no separators.
 
 ## Reserved (not in the MVP)
