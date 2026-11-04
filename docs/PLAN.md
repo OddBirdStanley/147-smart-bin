@@ -64,5 +64,9 @@ the build check runs after that merge.
 
 ## Status
 
-- 2026-11-04: scaffold committed. Lanes L1–L4 started. Nothing compiled yet (no
-  toolchain on this machine). Nothing run on hardware.
+- 2026-11-04: scaffold committed. Lanes L1–L4 started.
+- 2026-11-04: L1, L2 and L4 merged into `main`. ESP-IDF is pinned to v5.5.6. Results
+  on the merged tree: L1's host tests, 56 checks, pass; L4's mock tests, 9, pass.
+  L1 and L2 syntax-checked their C with host gcc against IDF headers. That is not a
+  real build: nothing has been compiled with the ESP toolchain, and nothing has run
+  on hardware or a phone. L3 (secure element) is still running.
