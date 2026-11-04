@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Smart bin</title>
+<style>
+:root{--bg:#f4f5f7;--fg:#14171a;--mut:#555d66;--card:#fff;--bd:#c5cad1;--ac:#0a58ca;--acfg:#fff;--bad:#b00020;--ok:#1a7f37}
+@media(prefers-color-scheme:dark){:root{--bg:#101215;--fg:#eceff2;--mut:#a3abb4;--card:#1b1f24;--bd:#3a4048;--ac:#6ea8fe;--acfg:#0b1220;--bad:#ff8a9b;--ok:#56d364}}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.4 system-ui,sans-serif}
+body{background:var(--bg);padding:0 16px 24px;max-width:720px;margin:0 auto;overflow-x:hidden}
+h1{font-size:1.2rem;margin:14px 0 8px}
+h2{font-size:1rem;margin:0}
+#view{position:relative;width:100%;background:#000;border-radius:8px;overflow:hidden;min-height:120px}
+#cam{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);display:block;max-width:none}
+#msg{position:absolute;inset:0;display:none;align-items:center;justify-content:center;text-align:center;padding:12px;color:#fff;background:rgba(0,0,0,.65);font-weight:600}
+#msg.on{display:flex}
+.bar{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
+button{font:inherit;min-height:44px;padding:0 14px;border-radius:8px;border:1px solid var(--bd);background:var(--card);color:var(--fg);cursor:pointer}
+button.p{background:var(--ac);color:var(--acfg);border-color:var(--ac)}
+button:focus-visible,summary:focus-visible{outline:3px solid var(--ac);outline-offset:2px}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:8px;padding:10px 12px;margin-top:10px}
+summary{cursor:pointer;min-height:32px;font-weight:600}
+dl{display:grid;grid-template-columns:max-content 1fr;gap:2px 12px;margin:8px 0 0}
+dt{color:var(--mut)}dd{margin:0;word-break:break-all}
+.bad{color:var(--bad)}.ok{color:var(--ok)}
+#live{color:var(--mut);margin:4px 0;min-height:1.4em}
+</style>
+</head>
+<body>
+<h1>Smart bin</h1>
+<div id="view"><img id="cam" alt="Live camera view"><div id="msg" role="status" aria-live="polite"></div></div>
+<div id="live" role="status" aria-live="polite"></div>
+<div class="bar">
+<button id="bp" type="button" class="p">Pause</button>
+<button id="bs" type="button">Snapshot</button>
+<button id="br" type="button" aria-label="Rotate view 90 degrees">Rotate 0&deg;</button>
+<button id="bf" type="button">Fullscreen</button>
+</div>
+<details class="card" id="pan" open>
+<summary>Status</summary>
+<div id="st" aria-live="off"><p>Loading&hellip;</p></div>
+</details>
+<script>
+(function(){
+"use strict";
+var $=function(i){return document.getElementById(i)};
+var cam=$("cam"),view=$("view"),msg=$("msg"),live=$("live");
+var rot=0,paused=false,fails=0,timer=null,lastFrames=null,stale=0,errMsg="";
+function ls(k,v){try{if(v===undefined)return localStorage.getItem(k);localStorage.setItem(k,v)}catch(e){return null}}
+function showMsg(t){msg.textContent=t||"";msg.className=t?"on":""}
+
+/* layout / rotation */
+function layout(){
+  var W=view.clientWidth,nw=cam.naturalWidth,nh=cam.naturalHeight;
+  if(!nw||!nh){view.style.height=Math.round(W*3/4)+"px";return}
+  var side=rot%180!==0,h=side?W*nw/nh:W*nh/nw;
+  view.style.height=Math.round(h)+"px";
+  cam.style.width=Math.round(side?h:W)+"px";
+  cam.style.height="auto";
+  cam.style.transform="translate(-50%,-50%) rotate("+rot+"deg)";
+}
+function setRot(r){rot=((r%360)+360)%360;$("br").innerHTML="Rotate "+rot+"&deg;";ls("rot",String(rot));layout()}
+cam.addEventListener("load",function(){fails=0;layout();if(!errMsg)showMsg("")});
+addEventListener("resize",layout);
+
+/* stream */
+function connect(bust){
+  clearTimeout(timer);
+  if(paused)return;
+  cam.src="/stream"+(bust?"?t="+Date.now():"");
+}
+function probe(){
+  /* img gives no status code; ask /stream directly to learn why it failed */
+  var ac=window.AbortController?new AbortController():null;
+  fetch("/stream",{cache:"no-store",signal:ac&&ac.signal}).then(function(r){
+    if(r.status===503){return r.text().then(function(t){
+      t=(t||"").trim();
+      showMsg(/limit/i.test(t)?t:(errMsg?"Camera error: "+errMsg:"Stream unavailable (503). "+t))})}
+    if(ac)ac.abort();
+    showMsg("Stream interrupted, retrying");
+  }).catch(function(){showMsg("Stream unavailable, retrying")});
+}
+cam.addEventListener("error",function(){
+  if(paused)return;
+  fails++;
+  probe();
+  var d=Math.min(10000,1000*Math.pow(2,Math.min(fails,4)));
+  clearTimeout(timer);
+  timer=setTimeout(function(){connect(true)},d);
+});
+$("bp").onclick=function(){
+  paused=!paused;
+  this.textContent=paused?"Resume":"Pause";
+  if(paused){clearTimeout(timer);cam.removeAttribute("src");showMsg("Paused")}
+  else{showMsg("");fails=0;lastFrames=null;stale=0;connect(true)}
+};
+$("bs").onclick=function(){
+  var b=this;b.disabled=true;
+  fetch("/capture",{cache:"no-store"}).then(function(r){
+    if(!r.ok)throw new Error("HTTP "+r.status);return r.blob()
+  }).then(function(bl){
+    var a=document.createElement("a"),u=URL.createObjectURL(bl);
+    a.href=u;a.download="smartbin-"+new Date().toISOString().replace(/[:.]/g,"-")+".jpg";
+    document.body.appendChild(a);a.click();a.remove();
+    setTimeout(function(){URL.revokeObjectURL(u)},5000);
+    live.textContent="Snapshot saved.";
+  }).catch(function(e){live.textContent="Snapshot failed: "+e.message})
+  .then(function(){b.disabled=false});
+};
+$("br").onclick=function(){setRot(rot+90)};
+$("bf").onclick=function(){
+  var f=document.fullscreenElement||document.webkitFullscreenElement;
+  var q=view.requestFullscreen||view.webkitRequestFullscreen;
+  if(f){(document.exitFullscreen||document.webkitExitFullscreen).call(document)}
+  else if(q){try{var p=q.call(view);if(p&&p.catch)p.catch(function(){})}catch(e){}}
+  else live.textContent="Fullscreen is not supported here.";
+};
+document.addEventListener("fullscreenchange",function(){setTimeout(layout,100)});
+$("pan").addEventListener("toggle",function(){ls("panel",this.open?"1":"0")});
+
+/* status */
+function esc(s){return String(s).replace(/[&<>"]/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]})}
+function v(x){return x===null||x===undefined?"n/a":esc(x)}
+function yn(x){return x===true?'<span class="ok">yes</span>':x===false?'<span class="bad">no</span>':"n/a"}
+function dl(rows){return"<dl>"+rows.map(function(r){return"<dt>"+r[0]+"</dt><dd>"+r[1]+"</dd>"}).join("")+"</dl>"}
+function up(s){s=+s||0;var d=Math.floor(s/86400),h=Math.floor(s%86400/3600),m=Math.floor(s%3600/60);
+  return(d?d+"d ":"")+(h||d?h+"h ":"")+m+"m "+(s%60)+"s"}
+function render(s){
+  var w=s.wifi||{},c=s.camera||{},t=s.stream||{},d=s.device||{},e=s.se||{},h="";
+  h+="<h2>WiFi</h2>"+dl([["Mode",v(w.mode)+(w.mode==="ap"?" (bin's own network)":"")],["SSID",v(w.ssid)],["IP",v(w.ip)],["RSSI",w.rssi==null?"n/a":esc(w.rssi)+" dBm"]]);
+  h+="<h2>Camera</h2>"+dl([["Model",v(c.model)],["OK",yn(c.ok)],["Error",c.error?'<span class="bad">'+v(c.error)+"</span>":"none"],
+    ["Size",v(c.width)+" x "+v(c.height)],["FPS",c.fps==null?"n/a":(+c.fps).toFixed(1)],["Frames",v(c.frames)],["Dropped",v(c.dropped)]]);
+  h+="<h2>Stream</h2>"+dl([["Clients",v(t.clients)+" / "+v(t.max_clients)]]);
+  h+="<h2>Device</h2>"+dl([["Name",v(d.name)],["Firmware",v(d.fw_version)],["Uptime",up(d.uptime_s)],["Free heap",v(d.free_heap)]]);
+  h+="<h2>Secure element</h2>";
+  if(e.enabled===false)h+="<p>Not enabled in this firmware build.</p>";
+  else h+=dl([["Present",yn(e.present)],["Variant",v(e.variant)],["Serial",v(e.serial)],["Config locked",yn(e.config_locked)],["Data locked",yn(e.data_locked)]]);
+  $("st").innerHTML=h;
+}
+function poll(){
+  fetch("/api/status",{cache:"no-store"}).then(function(r){
+    if(!r.ok)throw new Error("HTTP "+r.status);return r.json()
+  }).then(function(s){
+    render(s);
+    if(live.textContent.indexOf("Cannot")===0)live.textContent="";
+    var c=s.camera||{};
+    errMsg=c.error||"";
+    if(errMsg||c.ok===false){showMsg("Camera error: "+(errMsg||"not ok"));lastFrames=null;stale=0;return}
+    if(msg.textContent.indexOf("Camera error")===0)showMsg("");
+    if(paused)return;
+    if(lastFrames!==null&&c.frames===lastFrames){
+      if(++stale>=2){stale=0;fails=0;live.textContent="Stream stalled, reconnecting.";connect(true)}
+    }else{stale=0;if(live.textContent.indexOf("stalled")>=0)live.textContent=""}
+    lastFrames=c.frames;
+  }).catch(function(){
+    live.textContent="Cannot reach the bin.";lastFrames=null;
+  });
+}
+var r=parseInt(ls("rot"),10);
+if(r===90||r===180||r===270)rot=r;
+setRot(rot);
+if(ls("panel")==="0")$("pan").open=false;
+connect(false);poll();setInterval(poll,2000);
+})();
+</script>
+</body>
+</html>
