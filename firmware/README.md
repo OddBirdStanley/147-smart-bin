@@ -122,10 +122,12 @@ Things to check when choosing pins:
 - If `board_init` rejects a pin, the log names the Kconfig symbol, and the
   device keeps running. The test pattern does not need any bus.
 
-PSRAM is off in `sdkconfig.defaults`, because no PSRAM is assumed
-(`docs/QUESTIONS.md` Q1). On a board that has it, enable it under
-*Component config → ESP PSRAM*. The frame buffers then move there
-automatically, and `/api/status` shows `"frame_buf_psram": true`.
+`sdkconfig.defaults` sets the target to `esp32`, 4 MB of flash, and leaves
+PSRAM off: the owner's board is a classic ESP32 with 4 MB of flash and no
+PSRAM (`docs/QUESTIONS.md` Q1).
+On a board that has PSRAM, enable it under *Component config → ESP PSRAM*.
+The frame buffers then move there, and `/api/status` shows
+`"frame_buf_psram": true`.
 
 ## How it works
 
@@ -140,8 +142,8 @@ task, WiFi, mDNS, HTTP.
   (`ESP_ERR_INVALID_SIZE`): there a re-init would not help. The task counts
   frames and dropped frames, and measures fps over the last 3 s.
 - **Frame broker** (`frame_broker.c`, PLAN D8): two buffers of
-  `SMARTBIN_CAMERA_FRAME_BUF_SIZE`, in PSRAM if available, otherwise internal
-  RAM. A reader holds a reference while it sends a frame, and the capture task
+  `SMARTBIN_CAMERA_FRAME_BUF_SIZE`, allocated before WiFi starts, in internal
+  RAM (in PSRAM only when the build enables it). A reader holds a reference while it sends a frame, and the capture task
   never overwrites a held buffer. With two buffers, a slow viewer slows capture
   down for everyone, until its send timeout (default 5 s per frame) drops it.
 - **HTTP** (`http_server.c`): `/`, `/stream`, `/capture`, `/api/status` on
@@ -157,20 +159,112 @@ task, WiFi, mDNS, HTTP.
     `docs/API.md`. The stream ends when the connection closes.
 - **Status**: the JSON is built with `snprintf` in `status_json.c`, so cJSON is
   not needed and the code can be tested on the host. Fields beyond the API
-  contract: `device.min_free_heap`, `camera.frame_buf_bytes`,
-  `camera.frame_buf_psram`.
+  contract: `device.min_free_heap`, `device.largest_free_block` (internal
+  RAM), `camera.frame_buf_bytes`, `camera.frame_buf_psram`.
 
 ## Sizes (estimates, not measured)
 
-- **Partition**: *Single factory app (large)*, a 1.5 MB app slot that fits
-  2 MB flash. The app is estimated at about 1.0–1.2 MB with WiFi, HTTP, mDNS
-  and the secure element library, plus about 71 KB of embedded test frames.
-  Check the real size with `idf.py size` after the first build.
-- **RAM**: two 64 KB frame buffers (the default) take about 128 KB of internal
-  RAM on a board without PSRAM. Each stream worker adds about 4 KB of stack,
-  and the HTTP task 6 KB. If the buffers do not fit, `/api/status` shows
-  `ESP_ERR_NO_MEM`. Lower *JPEG frame buffer size* in that case. The test
-  frames are about 7 KB each.
+- **Flash and partitions**: 4 MB of flash (the owner, 2026-11-04, Q1) and
+  ESP-IDF's built-in *Two large size OTA partitions* table
+  (`partitions_two_ota_large.csv`): two 1700K app slots, no factory app.
+  Why two OTA slots now: changing the partition table later means
+  re-flashing every board over serial, and 4 MB holds two slots that are
+  each bigger than the 1.5 MB factory slot used before. There is no OTA code
+  yet; the first serial flash writes the app to `ota_0` and an empty
+  `otadata`, and the bootloader then boots `ota_0`. About 540 KiB at the end
+  of the flash stay unused (worked out by hand from the CSV, not with
+  ESP-IDF's tools).
+- **App size**: estimated at about 1.0–1.2 MB of code with WiFi, HTTP and
+  mDNS (the secure element code is left out by default), plus 79 KB of
+  embedded files (70.9 KB of test frames, 8.6 KB viewer page, measured on
+  the files) and at most 4 KB of OV2640 tables (985 entries of 4 bytes,
+  373 of them in the tables used): about 1.1–1.3 MB in all, so
+  each 1,740,800-byte slot keeps about 0.4–0.6 MB (roughly a quarter to a
+  third) free. These are estimates. The build checks the real figure: it
+  prints the free share of the smallest app slot, warns below 5 % and fails
+  if the app does not fit. `idf.py size` gives the breakdown.
+- **RAM**: see the next section.
+
+## RAM budget (estimated)
+
+Classic ESP32 with 320 KB of DRAM and no PSRAM, default settings (320x240,
+two 32 KiB frame buffers, 2 viewers). **Every figure below is an estimate**;
+nothing has been measured on the board. The boot log prints the real numbers
+four times: `heap at boot`, `after the frame buffers`, `after WiFi start`
+and `after HTTP start`, each with the free internal heap, the largest free
+block and the lowest free heap so far. `/api/status` carries `free_heap`,
+`min_free_heap` and `largest_free_block`. The camera task and each stream
+worker also log how much of their stack was never used.
+
+The owner gave the board's RAM as "320 KB" (Q1). That most likely matches
+the classic ESP32's 320 KB of DRAM, out of 520 KB of SRAM in total
+(ESP-IDF v5.5.6 `docs/en/api-guides/memory-types.rst`: "520 KB of available
+SRAM (320 KB of DRAM and 200 KB of IRAM)"; at most 160 KB of it can hold
+static data, the rest is heap only). It is the chip's total, not what is
+free: the ROM, the app's static data, the start-up tasks, WiFi and lwIP
+all take their share before this firmware's buffers do. The rest of this
+section starts from those 320 KB.
+
+Where the heap comes from (ESP-IDF v5.5.6 `heap/port/esp32/memory_layout.c`
+and `esp_system/ld/esp32/memory.ld.in`): the ESP32's internal data RAM,
+0x3FFAE000–0x40000000 (328 KiB of addresses; the docs' figure is 320 KB),
+minus a few KB the ROM keeps, minus the app's static `.data` and `.bss`.
+That leaves four separate heap regions: about 6 KB below the static data,
+the main DRAM region from the end of `.bss` to 0x3FFE0000, and two D/IRAM
+regions split by a ROM reservation, 15,072 bytes and 113,840 bytes
+(0x3FFE4350–0x40000000). No single allocation can be larger than the main
+DRAM region or the 113,840-byte one, whichever has the bigger free block.
+
+| Item | Size | Source |
+|---|---|---|
+| Static `.data` + `.bss` of this app | 40–60 KB (guess) | `idf.py size` gives the real figure |
+| Free heap when `app_main` starts | 250–280 KB (estimate) | the regions above, minus the start-up tasks (idle, IPC, esp_timer 3.5 KB, main 4 KB) |
+| Frame buffers | 2 × 32 KiB = 64 KiB | `SMARTBIN_CAMERA_FRAME_BUF_SIZE` default at 320x240 |
+| Camera task, SPI bounce buffer, bus drivers | 4 KiB stack + 4 KiB DMA buffer + about 1 KB | `camera_task.c`, `arducam_spi.c` |
+| WiFi and lwIP, idle | 50–70 KB (estimate) | 10 static RX buffers × 1.6 KB, WiFi task 6 KiB, lwIP task 3 KiB, event task 2.3 KiB (Kconfig defaults, `esp_wifi.h`, `wifi.rst`), plus driver state (guess) |
+| HTTP server | 6 KiB stack + about 3 KB of sessions and scratch (estimate) | `http_server.c` |
+| Stream workers | 2 × 4 KiB stacks + about 1 KB per open stream | `http_server.c` |
+| mDNS | 4 KiB task stack + 3–5 KB of state (estimate) | mdns `MDNS_TASK_STACK_SIZE` |
+| Per viewer while frames are in flight | up to about 10–15 KB (estimate) | lwIP `TCP_SND_BUF` 5,760 bytes, plus WiFi TX copies of 1.6 KB each |
+
+Totals (estimates): about **80–130 KB free after HTTP start**, and about
+**50–110 KB at the low point while two viewers stream**. For comparison,
+Espressif's own ESP32 table in `docs/en/api-guides/wifi.rst` (v5.5.6) lists
+144.5 KB available while iperf runs at its *Default* rank, which uses
+bigger WiFi and TCP buffers than this firmware.
+
+Largest free block: the frame buffers are allocated first, before WiFi,
+from the main DRAM region. WiFi and the rest then also prefer that region,
+because plain DRAM has the higher allocation priority for 8-bit memory
+(`memory_layout.c`). So the largest free block after WiFi is probably in
+the 113,840-byte D/IRAM region, about 60–110 KB (estimate). After boot the
+firmware allocates nothing bigger than about 4 KB, so this matters only as
+a fragmentation sign.
+
+Expected OV2640 JPEG sizes (estimates, scene and quality dependent):
+320x240 about 5–15 KB, 640x480 about 15–40 KB. These are L2's estimates
+in `docs/hardware-camera.md`. They agree with esp32-camera's default JPEG
+buffer of width × height / 5 (15 KiB at 320x240, 60 KiB at 640x480,
+`driver/cam_hal.c`), which is meant to hold a whole frame. The 7 KB test
+pattern frames are synthetic and say nothing about the camera.
+
+Defaults chosen from this:
+
+- Frame buffer: 32 KiB at 320x240 (about twice esp32-camera's sizing),
+  48 KiB at 640x480, 64 KiB at the larger sizes. With 2 × 64 KiB the
+  estimate drops to about 15–65 KB free after HTTP start, too little to
+  stream reliably, so 800x600 and 1600x1200 need PSRAM in practice.
+- Viewers: 2, unchanged. Each one costs about 4 KiB of stack plus up to
+  10–15 KB of buffers in flight, so without PSRAM more than 3 is unlikely
+  to fit (estimate).
+- Stacks: unchanged (camera 4 KiB, stream workers 4 KiB, HTTP 6 KiB, main
+  4 KiB). The logged stack figures will show whether they can shrink.
+- WiFi and lwIP stay at the ESP-IDF defaults. If the heap turns out tight,
+  `CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM` 10 → 6 saves 6.4 KB (`wifi.rst`).
+
+If a frame buffer cannot be allocated, the boot log names the largest free
+block, `/api/status` shows `ESP_ERR_NO_MEM`, and the rest keeps running.
+Lower *JPEG frame buffer size* in that case.
 
 ## Host tests
 
@@ -191,4 +285,5 @@ afterwards, with no network.
 - Behaviour with slow or disappearing clients, the 503 client cap, and the
   session close after a stream ends.
 - Capture speed with real Arducam drivers, and the SPI pin choices above.
-- Heap headroom with two 64 KB buffers on a classic ESP32 without PSRAM.
+- Every figure in *RAM budget (estimated)*: heap headroom, the largest free
+  block, stack use, and the JPEG frame sizes.

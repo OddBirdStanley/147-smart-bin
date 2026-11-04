@@ -86,8 +86,10 @@ unless the project moves them.
     or `Test pattern (no camera attached)`.
   - *Frame size*: 320x240 (default), 640x480, 800x600 or 1600x1200.
   - *JPEG quality*: High, Default or Low.
-  - *JPEG frame buffer size*: 64 KiB by default. Two buffers are allocated.
-    Frames bigger than this are dropped.
+  - *JPEG frame buffer size*: by default 32 KiB at 320x240, 48 KiB at
+    640x480 and 64 KiB at the larger sizes. Two buffers are allocated, in
+    internal RAM on the owner's board (no PSRAM). Frames bigger than this
+    are dropped. See "RAM budget (estimated)" in `firmware/README.md`.
 - **Smart bin: board wiring**: the pins, SPI host, SPI clock and I2C
   settings in the table above.
 - **Smart bin: Arducam drivers**: *Capture timeout*, 2000 ms by default
@@ -104,8 +106,8 @@ CONFIG_SMARTBIN_CAMERA_FS_VGA=y
 ## Frame sizes and quality
 
 The Mini 2MP Plus does all four sizes: 320x240, 640x480, 800x600 and
-1600x1200. Without PSRAM only the first two are practical; see
-*Known limits*.
+1600x1200, each with Arducam's own size table. Without PSRAM only the first
+two are practical; see *Known limits*.
 
 JPEG quality mapping:
 
@@ -127,9 +129,10 @@ other two values are not measured.
   1 ms per KB (a 10 KB QVGA frame is about 10 ms), plus the wait for the
   sensor's next full frame. Frame rates are not measured.
 - Frame sizes, estimated and scene-dependent, not measured: QVGA 5–15 KB, VGA
-  15–40 KB, SVGA 25–60 KB, UXGA 80–250 KB. With the default 64 KiB buffer,
-  UXGA will mostly fail with `ESP_ERR_INVALID_SIZE`. Raise
-  `SMARTBIN_CAMERA_FRAME_BUF_SIZE` for UXGA; two big buffers need PSRAM.
+  15–40 KB, SVGA 25–60 KB, UXGA 80–250 KB. With the 64 KiB default at that
+  size, UXGA will mostly fail with `ESP_ERR_INVALID_SIZE`. Two buffers big
+  enough for UXGA need PSRAM, which the owner's board does not have; on it,
+  320x240 (the default) and 640x480 are the practical sizes.
 - `capture()` can return `ESP_ERR_TIMEOUT` (no done flag),
   `ESP_ERR_INVALID_SIZE` (frame bigger than the buffer) or
   `ESP_ERR_INVALID_RESPONSE` (no `FF D8` near the start, or no `FF D9`).
@@ -218,6 +221,6 @@ them are invalid or clash. Change them in *Smart bin: board wiring*.
 
 ## What only the hardware owner can tell us
 
-- Whether SDA/SCL have external pull-ups (Q3), and the flash size (Q1).
+- Whether SDA/SCL have external pull-ups (Q3).
 - Whether frames decode and look right, and which way up they are.
 - Whether the Mini's frames need any of the fixes listed above.
