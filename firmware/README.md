@@ -49,6 +49,25 @@ after a build that works, so later builds resolve the same versions.
 
 ## Build
 
+### In the owner's bwrap box (chosen toolchain)
+
+`cam/idfbox.sh` lives outside this repo, next to `gpxbox.sh`. It runs ESP-IDF
+v5.5.6 inside bubblewrap. `$HOME` is hidden, the environment is cleared, and the
+network is on only for `install` and `deps`. Its header has the full policy.
+
+```sh
+cd ~/Desktop/work/cam
+./idfbox.sh selftest        # prove the confinement holds
+./idfbox.sh install         # once: ESP-IDF + tools into ~/.local/share/idfbox
+./idfbox.sh deps            # once per dependency change: fetch espressif/mdns
+./idfbox.sh build           # offline
+./idfbox.sh size            # offline; RAM/flash use per component
+./idfbox.sh flash-monitor   # offline; auto-detects /dev/ttyUSB* or /dev/ttyACM*
+```
+
+Each run is logged to `~/.local/share/idfbox/logs/latest-<cmd>.log`. As of
+2026-11-04 it has never been run for real.
+
 ### In a container (podman or docker)
 
 ```sh
