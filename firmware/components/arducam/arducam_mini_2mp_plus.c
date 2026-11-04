@@ -5,13 +5,13 @@
  *   SPI  ArduChip: test register, capture control, FIFO length and burst
  *        read (arducam_spi.c). Register map: see THIRD_PARTY.md.
  *   I2C  OV2640 over SCCB at 7-bit 0x30 on the board's shared bus, set up
- *        with esp32-camera's OV2640 tables (Apache-2.0), vendored unmodified
- *        in third_party/esp32-camera/.
+ *        with Arducam's own OV2640 tables for this module (PICO_SPI_CAM,
+ *        0BSD-style licence, vendored unmodified in
+ *        third_party/arducam-pico-spi-cam/; owner approval Q12, 2026-11-04).
  *
- * Written for this project; nothing here has run on hardware. esp32-camera's
- * tables are proven on ESP32 boards that wire the OV2640 straight to the
- * chip, not behind an ArduChip. That pairing is the first suspect if frames
- * come out wrong (see docs/hardware-camera.md).
+ * Written for this project; nothing here has run on hardware. The register
+ * sequence replays what Arducam's libraries send to this module (InitCAM()
+ * then OV2640_set_JPEG_size()), see ov2640_configure().
  */
 #include <stdbool.h>
 #include <stddef.h>
@@ -24,10 +24,8 @@
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "ov2640_tables.h"
 #include "sdkconfig.h"
-
-/* Included last: it defines short macro names (RESET, TEST, QS, ...). */
-#include "third_party/esp32-camera/ov2640_settings.h"
 
 static const char *TAG = "arducam_mini";
 
@@ -46,10 +44,26 @@ static const char *TAG = "arducam_mini";
 #define CHIP_FIFO_LEN_MASK   0x7FFFFFu
 #define CHIP_FIFO_MAX        0x7FFFFFu /* 8 MiB frame buffer; a full count is garbage */
 
-/* OV2640 */
+/* OV2640 (register numbers from the OV2640 datasheet; the same values are
+ * in Arducam's code). Register 0xFF selects the bank for all others. */
 #define SCCB_ADDR            0x30
 #define SCCB_TIMEOUT_MS      100
 #define OV2640_PID_EXPECTED  0x26
+#define OV_BANK_SEL          0xFF
+#define OV_BANK_DSP          0x00
+#define OV_BANK_SENSOR       0x01
+#define OV_SENSOR_COM7       0x12 /* sensor bank */
+#define OV_COM7_SRST         0x80 /* soft reset */
+#define OV_SENSOR_COM10      0x15 /* sensor bank: VSYNC/HREF/PCLK polarity */
+#define OV_SENSOR_PID        0x0A /* sensor bank, product ID high (0x26) */
+#define OV_SENSOR_VER        0x0B /* sensor bank, product ID low (0x41 or 0x42) */
+#define OV_DSP_QS            0x44 /* DSP bank: JPEG quantiser scale */
+/* A table ends with {0xFF, 0xFF}. The longest one used, OV2640_JPEG_INIT,
+ * has under 200 entries; the cap only stops a runaway walk. */
+#define OV_TABLE_MAX         512
+/* Arducam's examples wait 1 s after OV2640_set_JPEG_size() before the first
+ * capture, presumably for exposure and white balance to settle. */
+#define OV_SETTLE_MS         1000
 
 static i2c_master_dev_handle_t s_sccb;
 static bool s_spi_owned;
@@ -85,146 +99,62 @@ static esp_err_t sccb_read(uint8_t reg, uint8_t *val)
     return i2c_master_receive(s_sccb, val, 1, SCCB_TIMEOUT_MS);
 }
 
-/* Register 0xFF selects the bank (BANK_DSP = 0, BANK_SENSOR = 1). */
+/* Register 0xFF selects the bank (OV_BANK_DSP = 0, OV_BANK_SENSOR = 1). */
 static esp_err_t ov2640_write(uint8_t bank, uint8_t reg, uint8_t val)
 {
-    esp_err_t err = sccb_write(BANK_SEL, bank);
+    esp_err_t err = sccb_write(OV_BANK_SEL, bank);
     return (err == ESP_OK) ? sccb_write(reg, val) : err;
 }
 
 static esp_err_t ov2640_read(uint8_t bank, uint8_t reg, uint8_t *val)
 {
-    esp_err_t err = sccb_write(BANK_SEL, bank);
+    esp_err_t err = sccb_write(OV_BANK_SEL, bank);
     return (err == ESP_OK) ? sccb_read(reg, val) : err;
 }
 
-/* Write a {reg, value} table ending in {0, 0}, as esp32-camera's are. Bank
- * switches are ordinary entries for register 0xFF. */
-static esp_err_t ov2640_write_table(const uint8_t (*regs)[2])
+/*
+ * Write one Arducam table exactly as Arducam's wrSensorRegs8_8() does: every
+ * entry in order, including the closing {0xFF, 0xFF}. That end entry is a
+ * bank-select write (0xFF has bit 0 set, so it selects the sensor bank), and
+ * it matters for the next table; see ov2640_configure().
+ */
+static esp_err_t ov2640_write_list(const struct sensor_reg *list, const char *what)
 {
-    for (size_t i = 0; regs[i][0] != 0; i++) {
-        esp_err_t err = sccb_write(regs[i][0], regs[i][1]);
+    for (size_t i = 0; i < OV_TABLE_MAX; i++) {
+        const uint8_t reg = (uint8_t)list[i].reg;
+        const uint8_t val = (uint8_t)list[i].val;
+        esp_err_t err = sccb_write(reg, val);
         if (err != ESP_OK) {
-            ESP_LOGE(TAG, "SCCB write 0x%02x = 0x%02x failed: %s", regs[i][0], regs[i][1],
-                     esp_err_to_name(err));
+            ESP_LOGE(TAG, "%s: SCCB write 0x%02x = 0x%02x (entry %u) failed: %s", what, reg, val,
+                     (unsigned)i, esp_err_to_name(err));
             return err;
         }
-    }
-    return ESP_OK;
-}
-
-/* ---- OV2640 setup -------------------------------------------------------- */
-
-static esp_err_t ov2640_set_jpeg(void)
-{
-    esp_err_t err = ov2640_write_table(ov2640_settings_jpeg3);
-    /*
-     * The one deliberate deviation from esp32-camera: IMAGE_MODE without
-     * IMAGE_MODE_HREF_VSYNC. esp32-camera's ESP32 capture path wants HREF
-     * held for the whole frame. The ArduChip latches bytes into its FIFO
-     * while HREF is high (our reading of Arducam's docs), so HREF = VSYNC
-     * would also store the blanking between lines; ArduCAM's own OV2640 JPEG
-     * setup leaves HREF as the sensor drives it. Unverified on hardware; if
-     * frames are corrupt, removing these three writes is the first test.
-     */
-    if (err == ESP_OK) {
-        err = ov2640_write(BANK_DSP, RESET, RESET_JPEG | RESET_DVP);
-    }
-    if (err == ESP_OK) {
-        err = sccb_write(IMAGE_MODE, IMAGE_MODE_JPEG_EN);
-    }
-    if (err == ESP_OK) {
-        err = sccb_write(RESET, 0x00);
-    }
-    delay_ms(10);
-    return err;
-}
-
-/*
- * Frame size. The window arithmetic follows esp32-camera's set_framesize()
- * and set_window() (sensors/ov2640.c, MIT, OpenMV), specialised to our four
- * 4:3 sizes, which use the full 1600x1200 array with zero offset
- * (esp32-camera's ratio_table[0]).
- */
-static esp_err_t ov2640_set_framesize(camera_framesize_t fs)
-{
-    uint16_t max_x = 1600;
-    uint16_t max_y = 1200;
-    const uint8_t (*mode_regs)[2];
-    uint8_t pclk_div = 8; /* esp32-camera's JPEG PCLK divider ... */
-
-    switch (fs) {
-    case CAMERA_FS_QVGA: /* sensor in CIF mode */
-        mode_regs = ov2640_settings_to_cif;
-        max_x /= 4;
-        max_y /= 4;
-        if (max_y > 296) {
-            max_y = 296;
+        if (list[i].reg == 0xFF && list[i].val == 0xFF) {
+            return ESP_OK;
         }
-        break;
-    case CAMERA_FS_VGA: /* sensor in SVGA mode, DSP scales down */
-    case CAMERA_FS_SVGA:
-        mode_regs = ov2640_settings_to_svga;
-        max_x /= 2;
-        max_y /= 2;
-        break;
-    case CAMERA_FS_UXGA: /* sensor in UXGA mode */
-        mode_regs = ov2640_settings_to_uxga;
-        pclk_div = 12; /* ... and at UXGA */
-        break;
-    default:
-        return ESP_ERR_NOT_SUPPORTED;
     }
+    ESP_LOGE(TAG, "%s: no end entry within %d entries", what, OV_TABLE_MAX);
+    return ESP_ERR_INVALID_SIZE;
+}
 
-    /* Window and output-size registers count in units of 4 pixels. */
-    const uint16_t wx = max_x / 4;
-    const uint16_t wy = max_y / 4;
-    const uint16_t ow = camera_framesize_width(fs) / 4;
-    const uint16_t oh = camera_framesize_height(fs) / 4;
-    const uint8_t win[][2] = {
-        { BANK_SEL, BANK_DSP },
-        { HSIZE, wx & 0xFF },
-        { VSIZE, wy & 0xFF },
-        { XOFFL, 0x00 },
-        { YOFFL, 0x00 },
-        { VHYX, ((wy >> 1) & 0x80) | ((wx >> 5) & 0x08) },
-        { TEST, (wx >> 2) & 0x80 },
-        { ZMOW, ow & 0xFF },
-        { ZMOH, oh & 0xFF },
-        { ZMHH, ((oh >> 6) & 0x04) | ((ow >> 8) & 0x03) },
-        { 0, 0 },
-    };
-
-    esp_err_t err = ov2640_write(BANK_DSP, R_BYPASS, R_BYPASS_DSP_BYPAS);
-    if (err == ESP_OK) {
-        err = ov2640_write_table(mode_regs);
+/* Arducam's size table for each of our frame sizes. */
+static const struct sensor_reg *size_table(camera_framesize_t fs)
+{
+    switch (fs) {
+    case CAMERA_FS_QVGA: return ov2640_tbl_320x240;
+    case CAMERA_FS_VGA:  return ov2640_tbl_640x480;
+    case CAMERA_FS_SVGA: return ov2640_tbl_800x600;
+    case CAMERA_FS_UXGA: return ov2640_tbl_1600x1200;
     }
-    if (err == ESP_OK) {
-        err = ov2640_write_table(win);
-    }
-    /* Clocks as esp32-camera sets them for JPEG: CLKRC 0 (no divider, no
-     * doubler), R_DVP_SP = manual PCLK divider. */
-    if (err == ESP_OK) {
-        err = ov2640_write(BANK_SENSOR, CLKRC, 0x00);
-    }
-    if (err == ESP_OK) {
-        err = ov2640_write(BANK_DSP, R_DVP_SP, pclk_div);
-    }
-    if (err == ESP_OK) {
-        err = ov2640_write(BANK_DSP, R_BYPASS, R_BYPASS_DSP_EN);
-    }
-    delay_ms(10);
-    /* esp32-camera re-applies the format after every size change. */
-    if (err == ESP_OK) {
-        err = ov2640_set_jpeg();
-    }
-    return err;
+    return NULL;
 }
 
 /*
  * camera_quality_t onto the DSP's QS register (JPEG quantiser scale, 0..63,
- * lower = better and bigger). esp32-camera's examples default to 12. The
- * other two values are starting points, not measured.
+ * lower = better and bigger). None of the Arducam tables used here writes
+ * QS (DSP 0x44), so without this the sensor would keep its reset value.
+ * 12 is esp32-camera's example default; the other two values are starting
+ * points, not measured. This QS write is ours, not Arducam's.
  */
 static uint8_t quality_to_qs(camera_quality_t q)
 {
@@ -299,9 +229,9 @@ static esp_err_t ov2640_attach_and_probe(i2c_master_bus_handle_t bus)
 
     uint8_t pid = 0;
     uint8_t ver = 0;
-    err = ov2640_read(BANK_SENSOR, REG_PID, &pid);
+    err = ov2640_read(OV_BANK_SENSOR, OV_SENSOR_PID, &pid);
     if (err == ESP_OK) {
-        err = ov2640_read(BANK_SENSOR, REG_VER, &ver);
+        err = ov2640_read(OV_BANK_SENSOR, OV_SENSOR_VER, &ver);
     }
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "no answer from the OV2640 at I2C 0x%02x (%s). Check SDA (GPIO %d), "
@@ -321,25 +251,66 @@ static esp_err_t ov2640_attach_and_probe(i2c_master_bus_handle_t bus)
     return ESP_OK;
 }
 
+/*
+ * Arducam's sequence for the Mini 2MP Plus in JPEG mode, as their InitCAM()
+ * and OV2640_set_JPEG_size() send it (PICO_SPI_CAM C/ArduCAM/ArduCAM.cpp;
+ * the ArduCAM Arduino library does the same), then our QS write.
+ *
+ * Bank selects, traced through the tables (0xFF = 0 is DSP, 1 is sensor):
+ *   - soft reset in the sensor bank, 100 ms;
+ *   - OV2640_JPEG_INIT switches banks itself and ends with 0xFF = 0xFF,
+ *     which leaves the sensor bank selected;
+ *   - OV2640_YUV422 starts with 0xFF = 0x00 and sets, in the DSP bank,
+ *     R_BYPASS (0x05) = 0x00 (DSP on) and IMAGE_MODE (0xDA) = 0x10: JPEG
+ *     output on, HREF not stretched over VSYNC. That is the JPEG output the
+ *     ArduChip FIFO path needs. It ends with 0xFF = 0xFF (sensor bank);
+ *   - OV2640_JPEG has no bank select before its first six entries (0xE0,
+ *     0xE1, 0xE5, 0xD7, 0xDA, 0xE0, which are DSP register numbers). With
+ *     Arducam's writer they land in the sensor bank. We send them the same
+ *     way, since that is the sequence Arducam's libraries use with this
+ *     module; the DSP values that matter were already set by OV2640_YUV422.
+ *     Then 0xFF = 0x01, REG04 = 0x08;
+ *   - sensor bank COM10 (0x15) = 0x00, then OV2640_320x240_JPEG;
+ *   - the size table for cfg->framesize (each starts with 0xFF = 0x01 and
+ *     switches to the DSP bank itself); for 320x240 that is the same table
+ *     again, as in Arducam's examples;
+ *   - DSP bank QS (ours), then a 1 s settle, as in Arducam's examples.
+ * This replaces the esp32-camera tables and L2's IMAGE_MODE rewrite: the
+ * rewrite produced IMAGE_MODE = 0x10, which Arducam's YUV422 table already
+ * writes. Unverified on hardware.
+ */
 static esp_err_t ov2640_configure(const camera_config_t *cfg)
 {
-    /* Soft reset, then esp32-camera's JPEG order: base table, format, size,
-     * quality. esp32-camera waits 10 ms after the reset; this runs once at
-     * boot, so we allow more. */
-    esp_err_t err = ov2640_write(BANK_SENSOR, COM7, COM7_SRST);
+    const struct sensor_reg *size = size_table(cfg->framesize);
+    if (size == NULL) {
+        return ESP_ERR_NOT_SUPPORTED;
+    }
+    esp_err_t err = ov2640_write(OV_BANK_SENSOR, OV_SENSOR_COM7, OV_COM7_SRST);
     if (err != ESP_OK) {
         return err;
     }
     delay_ms(100);
-    err = ov2640_write_table(ov2640_settings_cif);
+    err = ov2640_write_list(ov2640_tbl_jpeg_init, "OV2640_JPEG_INIT");
     if (err == ESP_OK) {
-        err = ov2640_set_jpeg();
+        err = ov2640_write_list(ov2640_tbl_yuv422, "OV2640_YUV422");
     }
     if (err == ESP_OK) {
-        err = ov2640_set_framesize(cfg->framesize);
+        err = ov2640_write_list(ov2640_tbl_jpeg, "OV2640_JPEG");
     }
     if (err == ESP_OK) {
-        err = ov2640_write(BANK_DSP, QS, quality_to_qs(cfg->quality));
+        err = ov2640_write(OV_BANK_SENSOR, OV_SENSOR_COM10, 0x00);
+    }
+    if (err == ESP_OK) {
+        err = ov2640_write_list(ov2640_tbl_320x240, "OV2640_320x240_JPEG");
+    }
+    if (err == ESP_OK) {
+        err = ov2640_write_list(size, "frame size table");
+    }
+    if (err == ESP_OK) {
+        err = ov2640_write(OV_BANK_DSP, OV_DSP_QS, quality_to_qs(cfg->quality));
+    }
+    if (err == ESP_OK) {
+        delay_ms(OV_SETTLE_MS);
     }
     return err;
 }

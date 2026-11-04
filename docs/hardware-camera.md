@@ -115,8 +115,9 @@ JPEG quality mapping:
 | Default | 12 |
 | Low | 25 |
 
-The QS values are starting points. esp32-camera's examples default to
-12; the other two values are not measured.
+The QS values are starting points, and the QS write is the firmware's own:
+Arducam's tables do not set QS. 12 is esp32-camera's example default; the
+other two values are not measured.
 
 ## Known limits
 
@@ -138,19 +139,31 @@ The QS values are starting points. esp32-camera's examples default to
 
 Specific to the Mini 2MP Plus:
 
-- **The OV2640 register setup is esp32-camera's (Apache-2.0), not ArduCAM's.**
-  ArduCAM's tuned tables are under a copyleft licence (LGPL), so they are not
-  used; see `firmware/components/arducam/THIRD_PARTY.md`. esp32-camera's
-  tables are proven with the OV2640 wired straight to an ESP32, but not
-  behind the Mini's ArduChip FIFO controller. If frames are corrupt or black,
-  try in this order:
-  1. In `ov2640_set_jpeg()`, remove the three writes that clear
-     `IMAGE_MODE_HREF_VSYNC`. They are our one deviation from esp32-camera
-     (HREF timing as ArduCAM sets it).
-  2. Change the PCLK divider (`pclk_div` in `ov2640_set_framesize()`;
-     esp32-camera uses 8, or 12 at UXGA).
-  3. Ask the owner whether ArduCAM's tables from PICO_SPI_CAM may be used
-     (the licence there is unclear).
+- **The OV2640 register setup is Arducam's own for this module**, from
+  their PICO_SPI_CAM repository (0BSD-style licence; the owner approved its
+  use, Q12, 2026-11-04). The tables are vendored unmodified, and the driver
+  sends them in the order Arducam's `InitCAM()` and
+  `OV2640_set_JPEG_size()` do, then sets QS and waits 1 s, as Arducam's
+  example does. Details and licence: `firmware/components/arducam/THIRD_PARTY.md`.
+  This replaced the esp32-camera tables, which were never proven behind
+  the ArduChip. Untested on hardware.
+- JPEG output for the FIFO: Arducam's `OV2640_YUV422` table sets
+  IMAGE_MODE (DSP 0xDA) to 0x10, JPEG on with HREF as the sensor drives it.
+  The earlier driver forced that value itself after esp32-camera's tables;
+  with Arducam's tables that rewrite is no longer needed and is gone.
+- One quirk is kept on purpose. Arducam's table writer also sends each
+  table's end entry `{0xFF, 0xFF}`, which selects the sensor bank. The next
+  table, `OV2640_JPEG`, starts with six DSP register numbers and no bank
+  select, so those six writes land in the sensor bank, with Arducam's
+  library and with ours alike. The firmware reproduces Arducam's sequence
+  byte for byte instead of "fixing" it. A host simulation (scratch, not
+  committed) checked that the firmware's writes equal that sequence for all
+  four sizes; that says nothing about the hardware.
+- If frames are corrupt or black, check in this order: wiring and the
+  bring-up log below; `capture not done` messages (raise the capture
+  timeout); then a lower SPI clock (for example 4 MHz). The previous,
+  esp32-camera-based register setup is in git history (commit 4b090f2 and
+  earlier) if a second opinion on the sensor setup is ever needed.
 - Image orientation (mirror or flip) on this module is unknown.
 - Fixed-focus lens. The OV2640 is noisy in low light, and a closed bin is
   dark, so plan for lighting.
