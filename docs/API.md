@@ -36,11 +36,13 @@ X-Timestamp-Us: <capture time, µs since boot, decimal>\r\n
 - A client gets each new frame once. It never gets the same frame twice in a row.
 - The number of concurrent stream clients has a cap (firmware: Kconfig
   `SMARTBIN_STREAM_MAX_CLIENTS`, default 2). A client over the cap gets
-  `503` with `Retry-After: 2`.
+  `503` with `Retry-After: 2` and the `text/plain` body `viewer limit reached`.
 - While a stream is open, the other endpoints must keep answering. The firmware
   can serve the stream from a second port, and `/stream` then answers `302` to it.
   The viewer always requests `/stream` and follows the redirect.
-- If the camera is in error, the response is `503`, and `/api/status` says why.
+- If the camera is in error, the response is `503` with the `text/plain` body
+  `camera error`, and `/api/status` says why.
+- The viewer matches on these two body strings, so they are part of the contract.
 
 ## `GET /capture`
 
@@ -68,6 +70,7 @@ Implementations may add more.
 ```
 
 - `wifi.mode` is `"sta"` (joined a network) or `"ap"` (the bin's own access point).
+  `ssid` is the joined network's name in STA mode, or the bin's own AP name in AP mode.
   `rssi` is `null` in AP mode.
 - `camera.error` is `null` or a short string, e.g. `"ESP_ERR_NOT_FOUND"`.
 - `camera.fps` is measured over the last few seconds, not configured.
