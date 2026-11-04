@@ -118,9 +118,16 @@ static esp_err_t se_read_packet(i2c_master_dev_handle_t dev, size_t first_chunk,
 }
 
 /*
- * Wake: the probe sends START + address byte 0x00 at a fixed 100 kHz, which
- * holds SDA low for 8 bit times (~80 us, above the 60 us tWLO). Nothing is
- * expected to ACK, so the result is ignored. Then wait tWHI.
+ * Wake: the probe sends START + address byte 0x00, which holds SDA low for
+ * 8 bit times. i2c_master_probe() has no device handle and always clocks at
+ * a fixed 100 kHz (esp_driver_i2c/i2c_master.c: line 1152 at tag v5.3,
+ * line 1393 at v5.5.6), whatever CONFIG_SMARTBIN_I2C_FREQ_HZ is, so the low
+ * time is ~80 us, above the 60 us tWLO. No slower clock and no extra device
+ * handle are needed. If a later ESP-IDF drops that fixed probe clock, the
+ * fallback is a device at address 0x00 with scl_speed_hz <= 100 kHz and
+ * flags.disable_ack_check set. Nothing is expected to ACK, so the result is
+ * ignored. Then wait tWHI. The chip's own device handle (se_identify) uses
+ * CONFIG_SMARTBIN_I2C_FREQ_HZ.
  */
 static void se_wake_pulse(void)
 {
