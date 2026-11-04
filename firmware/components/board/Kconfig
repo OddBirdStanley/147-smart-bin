@@ -1,0 +1,59 @@
+menu "Smart bin: board wiring"
+
+    comment "Defaults suit a classic ESP32 DevKitC; check them against your wiring."
+
+    config SMARTBIN_SPI_HOST
+        int "SPI host for the camera (2 = SPI2, 3 = SPI3; ESP32-C3 has only 2)"
+        default 2
+        range 2 3
+
+    config SMARTBIN_PIN_SPI_SCLK
+        int "SPI SCLK GPIO"
+        default 18
+        range 0 48
+
+    config SMARTBIN_PIN_SPI_MISO
+        int "SPI MISO GPIO"
+        default 19
+        range 0 48
+
+    config SMARTBIN_PIN_SPI_MOSI
+        int "SPI MOSI GPIO"
+        default 23
+        range 0 48
+
+    config SMARTBIN_PIN_CAM_CS
+        int "Camera SPI CS GPIO"
+        default 5
+        range 0 48
+
+    config SMARTBIN_CAM_SPI_CLOCK_HZ
+        int "Camera SPI clock (Hz)"
+        default 8000000
+        range 100000 20000000
+
+    config SMARTBIN_I2C_PORT
+        int "I2C port"
+        default 0
+        range 0 1
+
+    config SMARTBIN_PIN_I2C_SDA
+        int "I2C SDA GPIO (camera SCCB and ATECC608A)"
+        default 21
+        range 0 48
+
+    config SMARTBIN_PIN_I2C_SCL
+        int "I2C SCL GPIO (camera SCCB and ATECC608A)"
+        default 22
+        range 0 48
+
+    config SMARTBIN_I2C_FREQ_HZ
+        int "I2C clock (Hz)"
+        default 100000
+        range 10000 400000
+
+    config SMARTBIN_I2C_INTERNAL_PULLUPS
+        bool "Enable internal I2C pull-ups (weak; external 4.7k preferred)"
+        default y
+
+endmenu

@@ -1,0 +1,56 @@
+menu "Smart bin: camera"
+
+    choice SMARTBIN_CAMERA_MODEL
+        prompt "Camera model"
+        default SMARTBIN_CAMERA_TESTPATTERN
+        help
+            Which camera driver the firmware uses. The test pattern needs no
+            camera and cycles through built-in JPEG frames.
+
+        config SMARTBIN_CAMERA_TESTPATTERN
+            bool "Test pattern (no camera attached)"
+        config SMARTBIN_CAMERA_ARDUCAM_MINI_2MP_PLUS
+            bool "Arducam Mini 2MP Plus (OV2640, SPI + I2C)"
+        config SMARTBIN_CAMERA_ARDUCAM_MEGA
+            bool "Arducam Mega 3MP / 5MP (SPI only)"
+    endchoice
+
+    choice SMARTBIN_CAMERA_FRAMESIZE
+        prompt "Frame size"
+        default SMARTBIN_CAMERA_FS_QVGA
+        help
+            Not every model supports every size; init fails with
+            ESP_ERR_NOT_SUPPORTED if it doesn't. The test pattern is always
+            320x240.
+
+        config SMARTBIN_CAMERA_FS_QVGA
+            bool "320x240"
+        config SMARTBIN_CAMERA_FS_VGA
+            bool "640x480"
+        config SMARTBIN_CAMERA_FS_SVGA
+            bool "800x600"
+        config SMARTBIN_CAMERA_FS_UXGA
+            bool "1600x1200"
+    endchoice
+
+    choice SMARTBIN_CAMERA_QUALITY
+        prompt "JPEG quality"
+        default SMARTBIN_CAMERA_QUALITY_DEFAULT
+
+        config SMARTBIN_CAMERA_QUALITY_HIGH
+            bool "High (bigger frames)"
+        config SMARTBIN_CAMERA_QUALITY_DEFAULT
+            bool "Default"
+        config SMARTBIN_CAMERA_QUALITY_LOW
+            bool "Low (smaller frames)"
+    endchoice
+
+    config SMARTBIN_CAMERA_FRAME_BUF_SIZE
+        int "JPEG frame buffer size in bytes (two are allocated)"
+        default 65536
+        range 16384 1048576
+        help
+            Frames larger than this are dropped. Buffers go to PSRAM when the
+            board has it, otherwise internal RAM.
+
+endmenu

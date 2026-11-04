@@ -1,0 +1,80 @@
+# HTTP API (contract)
+
+The ESP32 firmware and the PC mock (`tools/mock_bin.py`) serve the same API.
+The viewer page uses only relative URLs, so it works from either one.
+
+Transport for the MVP is plain HTTP on port 80 (the mock uses any port). TLS is
+being explored separately (`docs/security.md`). It is not part of this contract yet.
+
+## `GET /`
+
+The viewer page (`firmware/main/www/index.html`), `text/html; charset=utf-8`.
+It is one self-contained file with no external resources, because the phone may be
+on the bin's own access point with no internet.
+
+## `GET /stream`
+
+Live MJPEG.
+
+```
+Content-Type: multipart/x-mixed-replace; boundary=smartbinframe
+Cache-Control: no-store
+```
+
+Each part is:
+
+```
+--smartbinframe\r\n
+Content-Type: image/jpeg\r\n
+Content-Length: <bytes>\r\n
+X-Frame-Seq: <frame counter, decimal>\r\n
+X-Timestamp-Us: <capture time, µs since boot, decimal>\r\n
+\r\n
+<JPEG bytes>\r\n
+```
+
+- A client gets each new frame once. It never gets the same frame twice in a row.
+- The number of concurrent stream clients has a cap (firmware: Kconfig
+  `SMARTBIN_STREAM_MAX_CLIENTS`, default 2). A client over the cap gets
+  `503` with `Retry-After: 2`.
+- While a stream is open, the other endpoints must keep answering. The firmware
+  can serve the stream from a second port, and `/stream` then answers `302` to it.
+  The viewer always requests `/stream` and follows the redirect.
+- If the camera is in error, the response is `503`, and `/api/status` says why.
+
+## `GET /capture`
+
+The latest frame as a single `image/jpeg`, with `Cache-Control: no-store`. If no
+frame has been captured yet, the response is `503`.
+
+## `GET /api/status`
+
+`application/json`, `Cache-Control: no-store`. These fields are guaranteed.
+Implementations may add more.
+
+```json
+{
+  "device":  { "name": "smartbin", "fw_version": "0.1.0", "idf_version": "v5.x.y",
+               "chip": "esp32", "uptime_s": 123, "free_heap": 123456 },
+  "wifi":    { "mode": "sta", "ssid": "home", "ip": "192.168.1.50", "rssi": -61 },
+  "camera":  { "model": "Test pattern", "ok": true, "error": null,
+               "width": 320, "height": 240, "fps": 9.8,
+               "frames": 1234, "dropped": 0, "last_frame_bytes": 7100 },
+  "stream":  { "clients": 1, "max_clients": 2 },
+  "se":      { "enabled": true, "present": true, "i2c_addr": "0x35",
+               "revision": "00006002", "serial": "0123xxxxxxxxxxxxEE",
+               "config_locked": true, "data_locked": true, "variant": "TNGTLS" }
+}
+```
+
+- `wifi.mode` is `"sta"` (joined a network) or `"ap"` (the bin's own access point).
+  `rssi` is `null` in AP mode.
+- `camera.error` is `null` or a short string, e.g. `"ESP_ERR_NOT_FOUND"`.
+- `camera.fps` is measured over the last few seconds, not configured.
+- `se.enabled` is `false` when the firmware is built without the secure element. In
+  that case the other `se` fields may be missing. `revision` and `serial` are hex
+  strings with no separators.
+
+## Reserved (not in the MVP)
+
+- `POST /api/event`: scan result → action, once the actions are defined.

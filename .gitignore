@@ -1,0 +1,17 @@
+# ESP-IDF build output and generated config
+firmware/build/
+firmware/sdkconfig
+firmware/sdkconfig.old
+firmware/managed_components/
+
+# Local secrets (WiFi credentials etc.) - never commit
+firmware/sdkconfig.secrets
+*.secrets
+
+# Python
+__pycache__/
+*.pyc
+
+# Editors
+.vscode/
+*.swp
