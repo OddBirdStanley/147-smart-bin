@@ -15,4 +15,5 @@ default, and every default is a Kconfig option (`idf.py menuconfig`).
 | Q8 | Phone OS(es) to support, and is a browser page fine, or do you want an app? | Browser page, iOS Safari + Android Chrome |
 | Q9 | Target frame size / frame rate? | 320x240, as fast as it goes |
 | Q10 | Project license? (Matters if we vendor Arducam register tables.) | None chosen; vendored code keeps its own notice |
+| Q12 | The OV2640 tables Arducam tuned for the Mini 2MP Plus exist under a 0BSD-style licence (Arducam PICO_SPI_CAM), but its copyright line names someone other than Arducam. May we use them? We currently use the generic esp32-camera tables (Apache-2.0), which are untested behind the Mini's FIFO chip. | Not used |
 | Q11 | Git remote to push to? (This machine has no push credentials.) | Local commits only |

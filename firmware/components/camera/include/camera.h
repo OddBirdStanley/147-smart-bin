@@ -30,7 +30,11 @@ typedef struct {
 } camera_config_t;
 
 typedef struct {
-    /* Human-readable model, e.g. "Arducam Mini 2MP Plus (OV2640)". */
+    /*
+     * Human-readable model, e.g. "Arducam Mini 2MP Plus (OV2640)". A driver
+     * may refine it during init (e.g. the detected sensor), so read it after
+     * init.
+     */
     const char *name;
 
     /*
@@ -45,6 +49,7 @@ typedef struct {
      * byte count and the data starts with FF D8 and ends with FF D9 (trailing
      * FIFO padding stripped). ESP_ERR_INVALID_SIZE when the frame does not fit
      * (the frame is dropped). ESP_ERR_TIMEOUT when the camera never finished.
+     * ESP_ERR_INVALID_RESPONSE when the data is not a whole JPEG (dropped).
      * Blocking.
      */
     esp_err_t (*capture)(uint8_t *buf, size_t cap, size_t *len);
