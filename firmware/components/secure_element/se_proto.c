@@ -31,6 +31,18 @@
 #define CONFIG_BLOCKS        4u    /* 128 bytes / 32 */
 #define OTP_BLOCKS           2u    /* 64 bytes / 32 */
 
+/*
+ * The whitelist below and the builder share these macros, so pin them at
+ * compile time: an edit that turns GenKey into private-key generation
+ * (mode 0x04), Info into another mode, or Read onto the data zone (2)
+ * stops the build. (C99-compatible static assertions.)
+ */
+typedef char se_assert_genkey_public_only[(SE_GENKEY_MODE_PUBLIC == 0x00u) ? 1 : -1];
+typedef char se_assert_info_revision_only[(SE_INFO_MODE_REVISION == 0x00u) ? 1 : -1];
+typedef char se_assert_read_config_zone[(SE_READ_ZONE_CONFIG == 0x00u) ? 1 : -1];
+typedef char se_assert_read_otp_zone[(SE_READ_ZONE_OTP == 0x01u) ? 1 : -1];
+typedef char se_assert_opcodes[(SE_OP_READ == 0x02u && SE_OP_INFO == 0x30u && SE_OP_GENKEY == 0x40u) ? 1 : -1];
+
 void se_crc16(const uint8_t *data, size_t len, uint8_t crc_le[2])
 {
     /* Same algorithm as cryptoauthlib atCRC() (calib_command.c). */
