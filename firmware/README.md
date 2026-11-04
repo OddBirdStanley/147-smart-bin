@@ -108,7 +108,7 @@ All of these are in `idf.py menuconfig`:
 | *Smart bin: camera* | Model: Test pattern (default, no camera needed), Arducam Mini 2MP Plus, Arducam Mega. Also frame size, JPEG quality, and frame buffer size (two buffers are allocated). |
 | *Smart bin: board wiring* | SPI host (2 or 3), SCLK/MISO/MOSI/CS GPIOs, SPI clock, I2C port, SDA/SCL GPIOs, I2C clock, internal pull-ups. |
 | *Smart bin: network & stream* | Hostname, STA/AP WiFi, max stream viewers (default 2), per-frame send timeout. |
-| secure element menu (L3) | `SMARTBIN_SE_ENABLE`, `SMARTBIN_SE_I2C_ADDR`. |
+| secure element menu (L3) | `SMARTBIN_SE_ENABLE` (default **off**: the chip is not fitted yet; when off, no chip code is built), `SMARTBIN_SE_I2C_ADDR`. |
 
 Things to check when choosing pins:
 
