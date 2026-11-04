@@ -9,6 +9,7 @@
 #include "freertos/event_groups.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
+#include "sdkconfig.h"
 
 static const char *TAG = "broker";
 
@@ -32,19 +33,23 @@ static uint32_t s_seq;
 static SemaphoreHandle_t s_mutex;
 static EventGroupHandle_t s_events;
 
+/*
+ * PSRAM only when the build has it (CONFIG_SPIRAM); the owner's board has
+ * none, so the normal path is internal RAM. The buffers need no DMA
+ * capability: the Arducam driver reads the FIFO through its own small DMA
+ * bounce buffer and copies into them.
+ */
 static uint8_t *alloc_frame_buf(size_t size, bool *in_psram)
 {
+    *in_psram = false;
+#if CONFIG_SPIRAM
     uint8_t *p = heap_caps_malloc(size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     if (p != NULL) {
         *in_psram = true;
         return p;
     }
-    *in_psram = false;
-    p = heap_caps_malloc(size, MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA | MALLOC_CAP_8BIT);
-    if (p == NULL) {
-        p = heap_caps_malloc(size, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
-    }
-    return p;
+#endif
+    return heap_caps_malloc(size, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
 }
 
 static void free_all(void)

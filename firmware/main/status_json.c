@@ -110,9 +110,10 @@ int status_json_format(char *buf, size_t cap, const status_snapshot_t *s)
     jw_str(&w, s->idf_version);
     jw_raw(&w, ",\"chip\":");
     jw_str(&w, s->chip);
-    jw_fmt(&w, ",\"uptime_s\":%lu,\"free_heap\":%lu,\"min_free_heap\":%lu}",
+    jw_fmt(&w, ",\"uptime_s\":%lu,\"free_heap\":%lu,\"min_free_heap\":%lu,"
+           "\"largest_free_block\":%lu}",
            (unsigned long)s->uptime_s, (unsigned long)s->free_heap,
-           (unsigned long)s->min_free_heap);
+           (unsigned long)s->min_free_heap, (unsigned long)s->largest_free_block);
 
     jw_raw(&w, ",\"wifi\":{\"mode\":");
     jw_str(&w, s->wifi_mode);

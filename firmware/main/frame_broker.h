@@ -28,8 +28,9 @@ typedef struct {
 } frame_ref_t;
 
 /*
- * Allocate both buffers of buf_size bytes: PSRAM when available, otherwise
- * internal RAM (DMA-capable if possible).
+ * Allocate both buffers of buf_size bytes: in PSRAM when the build enables
+ * it (CONFIG_SPIRAM), otherwise in internal RAM. Call once, early (before
+ * WiFi), while the heap still has large free blocks.
  */
 esp_err_t frame_broker_init(size_t buf_size);
 size_t frame_broker_buf_size(void);
