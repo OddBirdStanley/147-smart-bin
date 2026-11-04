@@ -1,0 +1,225 @@
+#!/usr/bin/env python3
+"""PC-side mock of the smart bin HTTP API (docs/API.md). Stdlib only."""
+import argparse
+import json
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+INDEX = ROOT / "firmware" / "main" / "www" / "index.html"
+FRAMES = ROOT / "firmware" / "components" / "testpattern" / "frames"
+BOUNDARY = "smartbinframe"
+
+
+class Bin:
+    """Shared state: a producer thread plays the role of the frame broker."""
+
+    def __init__(self, fps=10.0, max_clients=2, se=True, camera_error=False):
+        self.fps = float(fps)
+        self.max_clients = max_clients
+        self.se = se
+        self.camera_error = camera_error
+        self.frames = [p.read_bytes() for p in sorted(FRAMES.glob("frame_*.jpg"))]
+        if not self.frames:
+            raise SystemExit(f"no frames found in {FRAMES}")
+        self.cond = threading.Condition()
+        self.seq = 0
+        self.latest = None
+        self.stamps = []
+        self.clients = 0
+        self.t0 = time.monotonic()
+        self.stop = threading.Event()
+        self.thread = threading.Thread(target=self._produce, daemon=True)
+
+    def start(self):
+        self.thread.start()
+
+    def shutdown(self):
+        self.stop.set()
+        with self.cond:
+            self.cond.notify_all()
+
+    def now_us(self):
+        return int((time.monotonic() - self.t0) * 1e6) + 1_000_000
+
+    def _produce(self):
+        period = 1.0 / max(self.fps, 0.1)
+        nxt = time.monotonic()
+        while not self.stop.is_set():
+            nxt += period
+            if not self.camera_error:
+                with self.cond:
+                    self.seq += 1
+                    self.latest = (self.seq, self.now_us(),
+                                   self.frames[(self.seq - 1) % len(self.frames)])
+                    t = time.monotonic()
+                    self.stamps = [s for s in self.stamps if t - s < 5] + [t]
+                    self.cond.notify_all()
+            self.stop.wait(max(0.0, nxt - time.monotonic()))
+
+    def wait_frame(self, last_seq, timeout=1.0):
+        """Return the newest frame with seq > last_seq, or None on timeout."""
+        with self.cond:
+            self.cond.wait_for(lambda: self.stop.is_set() or self.camera_error
+                               or (self.latest and self.latest[0] > last_seq), timeout)
+            if self.camera_error or self.stop.is_set():
+                return None
+            if self.latest and self.latest[0] > last_seq:
+                return self.latest
+            return None
+
+    def try_acquire(self):
+        with self.cond:
+            if self.clients >= self.max_clients:
+                return False
+            self.clients += 1
+            return True
+
+    def release(self):
+        with self.cond:
+            self.clients -= 1
+
+    def status(self):
+        with self.cond:
+            st = self.stamps
+            fps = 0.0
+            if len(st) >= 2 and not self.camera_error:
+                fps = round((len(st) - 1) / (st[-1] - st[0]), 1)
+            err = "ESP_ERR_NOT_FOUND" if self.camera_error else None
+            frames = self.seq
+            last = len(self.latest[2]) if self.latest else 0
+            clients = self.clients
+        d = {
+            "device": {"name": "smartbin-mock", "fw_version": "0.1.0-mock",
+                       "idf_version": "mock", "chip": "pc",
+                       "uptime_s": int(time.monotonic() - self.t0),
+                       "free_heap": 123456},
+            "wifi": {"mode": "sta", "ssid": "mock", "ip": "127.0.0.1", "rssi": -61},
+            "camera": {"model": "Test pattern", "ok": err is None, "error": err,
+                       "width": 320, "height": 240, "fps": fps,
+                       "frames": frames, "dropped": 0, "last_frame_bytes": last},
+            "stream": {"clients": clients, "max_clients": self.max_clients},
+            "se": {"enabled": False},
+        }
+        if self.se:
+            d["se"] = {"enabled": True, "present": True, "i2c_addr": "0x35",
+                       "revision": "00006002", "serial": "0123456789abcdefEE",
+                       "config_locked": True, "data_locked": True,
+                       "variant": "TNGTLS"}
+        return d
+
+
+class Handler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+    bin: Bin = None
+
+    def log_message(self, fmt, *args):
+        pass
+
+    def _send(self, code, ctype, body, extra=()):
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        for k, v in extra:
+            self.send_header(k, v)
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        path = self.path.split("?", 1)[0]
+        b = self.bin
+        try:
+            if path == "/":
+                self._send(200, "text/html; charset=utf-8", INDEX.read_bytes())
+            elif path == "/api/status":
+                self._send(200, "application/json",
+                           json.dumps(b.status()).encode())
+            elif path == "/capture":
+                fr = b.latest
+                if b.camera_error or fr is None:
+                    self._send(503, "text/plain", b"no frame\n")
+                else:
+                    self._send(200, "image/jpeg", fr[2])
+            elif path == "/stream":
+                self._stream()
+            else:
+                self._send(404, "text/plain", b"not found\n")
+        except (BrokenPipeError, ConnectionResetError):
+            self.close_connection = True
+
+    def _stream(self):
+        b = self.bin
+        if b.camera_error:
+            self._send(503, "text/plain", b"camera error\n", [("Retry-After", "2")])
+            return
+        if not b.try_acquire():
+            self._send(503, "text/plain", b"viewer limit reached\n",
+                       [("Retry-After", "2")])
+            return
+        try:
+            self.send_response(200)
+            self.send_header("Content-Type",
+                             f"multipart/x-mixed-replace; boundary={BOUNDARY}")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Connection", "close")
+            self.end_headers()
+            self.close_connection = True
+            last = 0
+            while not b.stop.is_set():
+                fr = b.wait_frame(last)
+                if fr is None:
+                    if b.camera_error:
+                        break
+                    continue
+                last, ts, data = fr
+                head = (f"--{BOUNDARY}\r\nContent-Type: image/jpeg\r\n"
+                        f"Content-Length: {len(data)}\r\nX-Frame-Seq: {last}\r\n"
+                        f"X-Timestamp-Us: {ts}\r\n\r\n").encode()
+                self.wfile.write(head + data + b"\r\n")
+                self.wfile.flush()
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            pass
+        finally:
+            b.release()
+
+
+def make_server(host="127.0.0.1", port=8080, **kw):
+    b = Bin(**kw)
+    handler = type("H", (Handler,), {"bin": b})
+    srv = ThreadingHTTPServer((host, port), handler)
+    srv.daemon_threads = True
+    srv.smartbin = b
+    b.start()
+    return srv
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--host", default="127.0.0.1")
+    ap.add_argument("--port", type=int, default=8080)
+    ap.add_argument("--fps", type=float, default=10)
+    ap.add_argument("--max-clients", type=int, default=2)
+    ap.add_argument("--no-se", action="store_true", help="se.enabled=false")
+    ap.add_argument("--camera-error", action="store_true",
+                    help="simulate a camera error (/stream and /capture 503)")
+    a = ap.parse_args()
+    srv = make_server(a.host, a.port, fps=a.fps, max_clients=a.max_clients,
+                      se=not a.no_se, camera_error=a.camera_error)
+    shown = "127.0.0.1" if a.host in ("0.0.0.0", "") else a.host
+    print(f"Mock bin on http://{shown}:{srv.server_address[1]}/")
+    print("Note: to open it from a phone on the same WiFi, start with "
+          "--host 0.0.0.0 and use this PC's LAN IP; a firewall may block the port.")
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        srv.smartbin.shutdown()
+        srv.server_close()
+
+
+if __name__ == "__main__":
+    main()
