@@ -8,21 +8,35 @@ available when this was written. What *was* checked:
 
 - `test_host/run.sh`: the pure-C parts (MJPEG part headers, `/capture` head,
   status JSON, fps meter, JPEG marker check) build with the host gcc
-  (`-Wall -Wextra -Werror`, ASan/UBSan) and pass. The sample status documents
-  parse as JSON.
-- Every firmware `.c` file passes host `gcc -fsyntax-only -Wall -Wextra
-  -Werror` against stub headers. The stubs' types and prototypes were extracted
-  from the ESP-IDF v5.5.6 and mdns 1.14.1 sources. Three Kconfig variants were
-  checked, and the build-time config guards were checked to fire. The stubs are
-  not committed. This catches typos and API misuse. It is not a real build.
+  (`-Wall -Wextra -Werror`, ASan/UBSan) and pass: 56 checks on 2026-11-04.
+  The sample status documents parse as JSON.
+- Host `gcc -fsyntax-only -Wall -Wextra -Werror` over `main/*.c`,
+  `components/board/board.c` and `components/testpattern/testpattern.c`
+  against stub headers whose types and prototypes were extracted from the
+  ESP-IDF v5.5.6 and mdns 1.14.1 sources. Five Kconfig variants (test
+  pattern AP-only; Mini 2MP Plus with the secure element and STA; Mini at
+  640x480 with a 32-character SSID; Mini at 1600x1200 with `CONFIG_SPIRAM`;
+  8 viewers) all pass, and five build-time guards (SSID and password
+  lengths, AP name, socket budget, no camera chosen) were checked to fire.
+- The Arducam files, `board.c` and `testpattern.c` also pass
+  `-fsyntax-only` against the real v5.5.6 driver headers (FreeRTOS and
+  `sdkconfig.h` stubbed). `components/arducam/ov2640_tables.cpp`, the only
+  C++ file, passes `g++ -fsyntax-only -pedantic` (gnu++17 and gnu++2b).
+- The Mini driver's OV2640 register sequence was compiled on the host
+  against a simulated sensor with register banks and compared with
+  Arducam's tables write by write. This shows the driver sends what
+  Arducam's code sends; it says nothing about how the sensor responds.
 - `scripts/idf-build.sh --dry-run` prints the expected container commands.
+
+These host checks are not a build: no linker, no real `sdkconfig`, and the
+stubs, the scratch simulation and the check scripts are not committed. They
+catch typos and API misuse.
 
 Nothing has run on an ESP32, a phone, or a real network yet.
 
-The firmware needs the other lanes' files to build: `components/arducam` (L2),
-`components/secure_element` (L3, including its Kconfig with
-`SMARTBIN_SE_ENABLE`), and `main/www/index.html` (L4). They come in when the
-lanes are merged.
+The other lanes' parts are in this tree: `components/arducam` (L2),
+`components/secure_element` (L3; left out of the build unless
+`SMARTBIN_SE_ENABLE` is set), and `main/www/index.html` (L4).
 
 ## ESP-IDF version
 
@@ -280,6 +294,9 @@ afterwards, with no network.
 
 - Any build with the real toolchain: compile, link, the size of the app, and
   `idf.py size`.
+- The flash layout on the board: that the app fits a 1700K OTA slot with
+  room to spare, and that the board boots it from `ota_0` (4 MB flash, two
+  OTA slots, no OTA code yet).
 - Boot, WiFi STA join and AP fallback, and mDNS on real networks and phones.
 - MJPEG playback in iOS Safari and Android Chrome (PLAN D2).
 - Behaviour with slow or disappearing clients, the 503 client cap, and the
