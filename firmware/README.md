@@ -175,8 +175,8 @@ task, WiFi, mDNS, HTTP.
   of the flash stay unused (worked out by hand from the CSV, not with
   ESP-IDF's tools).
 - **App size**: estimated at about 1.0–1.2 MB of code with WiFi, HTTP and
-  mDNS (the secure element code is left out by default), plus 79 KB of
-  embedded files (70.9 KB of test frames, 8.6 KB viewer page, measured on
+  mDNS (the secure element code is left out by default), plus 80 KB of
+  embedded files (70.9 KB of test frames, 9.3 KB viewer page, measured on
   the files) and at most 4 KB of OV2640 tables (985 entries of 4 bytes,
   373 of them in the tables used): about 1.1–1.3 MB in all, so
   each 1,740,800-byte slot keeps about 0.4–0.6 MB (roughly a quarter to a
