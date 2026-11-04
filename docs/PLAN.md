@@ -35,6 +35,7 @@ credentials are set, the bin opens its own access point (AP).
 | D6 | ATECC608A use is read-only: no zone writes, no lock, no key generation anywhere in code | Locking is irreversible. That is the owner's call. |
 | D7 | `board` owns one I2C bus (new `i2c_master` driver) and one SPI bus | Camera SCCB and the ATECC608A probably share I2C. The legacy and new I2C drivers abort if both are linked. |
 | D8 | Frame broker: one capture task fills two buffers, and stream clients read the latest frame | The camera FIFO is single-reader. Drivers are never called concurrently. |
+| D9 | Hardware as answered on 2026-11-04: classic ESP32 with no PSRAM, Arducam Mini 2MP Plus, the DevKitC default pins, 3.3 V. The ATECC608A is not installed, so the secure element is off by default and its code is left out of the build. The Mega driver is removed (it is in git history at a178ea9). | The owner's answers to Q1–Q4. |
 
 ## Frozen contracts
 
