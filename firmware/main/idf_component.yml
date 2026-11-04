@@ -1,0 +1,7 @@
+## IDF Component Manager manifest for the smartbin main component.
+## Resolved and downloaded into firmware/managed_components/ at build time.
+dependencies:
+  idf: ">=5.5"
+  # mdns 1.14.1 (2026-10-23) is the API checked while writing mdns_svc.c.
+  # 1.15.0 appeared on 2026-11-04 and was deliberately not picked up yet.
+  espressif/mdns: "~1.14.1"

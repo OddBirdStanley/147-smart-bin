@@ -1,0 +1,19 @@
+# smartbin defaults (ESP-IDF v5.5.6). Board wiring, camera model and WiFi
+# are in menuconfig; WiFi credentials go in sdkconfig.secrets (git-ignored).
+
+# Single factory app with a 1.5 MB app partition (fits 2 MB flash and up).
+# Estimate, not measured: the app with WiFi, HTTP, mDNS and the secure
+# element library is around 1.0-1.2 MB, plus about 71 KB of test frames.
+CONFIG_PARTITION_TABLE_SINGLE_APP_LARGE=y
+
+# esp_http_server needs max_open_sockets + 3 sockets (main/http_server.c
+# checks this at build time).
+CONFIG_LWIP_MAX_SOCKETS=16
+
+# app_main runs WiFi start-up with log formatting on its stack.
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=4096
+
+# PSRAM is off by default (classic ESP32 without PSRAM assumed, see
+# docs/QUESTIONS.md Q1). On a board with PSRAM enable it in menuconfig
+# (Component config -> ESP PSRAM; on ESP32-S3 also pick quad or octal),
+# and the two frame buffers move there automatically.
