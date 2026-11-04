@@ -88,8 +88,9 @@ esp_err_t arducam_spi_attach(const arducam_spi_proto_t *proto)
         s_bounce = NULL;
         return err;
     }
-    ESP_LOGI(s_proto.tag, "SPI host %d, CS GPIO %d, requested clock %d Hz",
-             (int)board_spi_host(), CONFIG_SMARTBIN_PIN_CAM_CS, CONFIG_SMARTBIN_CAM_SPI_CLOCK_HZ);
+    /* SPIn_HOST is n - 1 in ESP-IDF's enum; print the n that Kconfig uses. */
+    ESP_LOGI(s_proto.tag, "on SPI%d, CS GPIO %d, requested clock %d Hz",
+             (int)board_spi_host() + 1, CONFIG_SMARTBIN_PIN_CAM_CS, CONFIG_SMARTBIN_CAM_SPI_CLOCK_HZ);
     return ESP_OK;
 }
 
