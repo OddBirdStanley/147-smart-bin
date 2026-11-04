@@ -44,22 +44,16 @@ the owner's to handle. Caveat: `ov2640_settings.h` defines non-static arrays
 (`ov2640_settings_cif`, `agc_gain_tbl`, ...). If esp32-camera itself is ever
 linked into the same firmware, those symbols will clash.
 
-## 2. Arducam Mega SDK (Arducam): constants and protocol, not vendored
+## 2. Arducam Mega SDK (Arducam): no longer used
 
-- Source: https://github.com/ArduCAM/Arducam_Mega
-- Commit: `146e058b1b5e57bd0d2c64885d0642390e11b6b1` (2025-06-20, SDK 3.0.0)
-- Licence: MIT, "Copyright 2021 Arducam Technology co., Ltd. All Rights
-  Reserved." The text is in `third_party/arducam-mega/LICENSE`, copied
-  unmodified. Upstream's file has no final period and no trailing newline,
-  and the copy keeps that.
-- Used in `arducam_mega.c`: register addresses, bit masks, sensor IDs
-  0x81–0x87, resolution codes (including the `legacyMode()` mapping), quality
-  codes, the SPI framing (a dummy byte on register reads and after the burst
-  command), and the order of operations, all from `src/Arducam/ArducamCamera.c`
-  and `ArducamCamera.h`. The code is new; the constants are copied, and the
-  MIT notice is repeated in the file header.
-- `arducam_spi.c` uses framing that this SDK shares with the Mini: write bit
-  0x80, burst command 0x3C.
+- Source: https://github.com/ArduCAM/Arducam_Mega, commit
+  `146e058b1b5e57bd0d2c64885d0642390e11b6b1` (MIT).
+- Its constants were used only by `arducam_mega.c`, which was removed on
+  2026-11-04 together with the vendored `third_party/arducam-mega/LICENSE`
+  (the owner has a Mini 2MP Plus only). Both are in git history at a178ea9.
+- `arducam_spi.c` keeps the ArduChip framing that this SDK shares with the
+  Mini (write bit 0x80, burst command 0x3C). Those are interface facts and
+  no SDK code is in it.
 
 ## 3. ArduCAM Arduino library: read only, not vendored (copyleft)
 

@@ -30,9 +30,6 @@ static const camera_driver_t *const s_drv = &camera_driver_testpattern;
 #elif CONFIG_SMARTBIN_CAMERA_ARDUCAM_MINI_2MP_PLUS
 static const camera_driver_t *const s_drv = &camera_driver_arducam_mini_2mp_plus;
 #define CAMERA_FIXED_QVGA 0
-#elif CONFIG_SMARTBIN_CAMERA_ARDUCAM_MEGA
-static const camera_driver_t *const s_drv = &camera_driver_arducam_mega;
-#define CAMERA_FIXED_QVGA 0
 #else
 #error "No camera model selected (Kconfig SMARTBIN_CAMERA_MODEL)"
 #endif

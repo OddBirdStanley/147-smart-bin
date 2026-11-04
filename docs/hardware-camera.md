@@ -1,39 +1,46 @@
 # Camera hardware
 
-How to wire, power and configure the two Arducam modules the firmware
-supports, and what each one can do.
+How to wire, power and configure the ArduCAM Mini 2MP Plus, the one camera
+module the firmware supports, and what it can do.
 
 **Status (2026-11-04):** none of this has been checked on hardware. The
-drivers have not been built with the ESP toolchain. Pin and register facts
+driver has not been built with the ESP toolchain. Pin and register facts
 come from Arducam's and Espressif's code and docs, and are marked where they
-are from memory or are estimates. Until the owner confirms the module (see
-[QUESTIONS.md](QUESTIONS.md) Q2), the firmware builds with the test pattern
-selected.
+are from memory or are estimates. The owner confirmed the module
+([QUESTIONS.md](QUESTIONS.md) Q2), so the firmware builds with the Mini
+selected by default. The test pattern stays available for a bare board.
 
-## Which module is it?
+The Arducam Mega 3MP / 5MP driver was removed on 2026-11-04; it is in git
+history at a178ea9.
 
-| | ArduCAM Mini 2MP Plus | Arducam Mega 3MP / 5MP |
-|---|---|---|
-| Sensor | OmniVision OV2640, 2 MP | 3 MP or 5 MP; the boot log names it |
-| Host interface | SPI (FIFO controller) **and** I2C (sensor, "SCCB") | SPI only |
-| Header signals | CS, MOSI, MISO, SCK, GND, VCC, SDA, SCL | CS, MOSI, MISO, SCK, GND, VCC |
-| Driver | `camera_driver_arducam_mini_2mp_plus` | `camera_driver_arducam_mega` |
+## The module
 
-The header signal lists are from memory of Arducam's product pages and have
-not been checked against a board. Go by the silkscreen on the module.
+| | ArduCAM Mini 2MP Plus |
+|---|---|
+| Sensor | OmniVision OV2640, 2 MP |
+| Host interface | SPI (ArduChip FIFO controller) **and** I2C (sensor, "SCCB") |
+| Header signals | CS, MOSI, MISO, SCK, GND, VCC, SDA, SCL |
+| Driver | `camera_driver_arducam_mini_2mp_plus` |
+
+The header signal list is from memory of Arducam's product page and has not
+been checked against a board. Go by the silkscreen on the module.
 
 ## Wiring (classic ESP32 DevKitC, `board/Kconfig` defaults)
 
-| Module signal | ESP32 GPIO | Kconfig option | Mini 2MP Plus | Mega |
-|---|---|---|---|---|
-| SCK | 18 | `SMARTBIN_PIN_SPI_SCLK` | yes | yes |
-| MISO | 19 | `SMARTBIN_PIN_SPI_MISO` | yes | yes |
-| MOSI | 23 | `SMARTBIN_PIN_SPI_MOSI` | yes | yes |
-| CS | 5 | `SMARTBIN_PIN_CAM_CS` | yes | yes |
-| SDA | 21 | `SMARTBIN_PIN_I2C_SDA` | yes | not connected |
-| SCL | 22 | `SMARTBIN_PIN_I2C_SCL` | yes | not connected |
-| VCC | 3V3 | - | see below | see below |
-| GND | GND | - | yes | yes |
+The owner confirmed on 2026-11-04 that these defaults match the wiring and
+that everything runs at 3.3 V. Whether SDA/SCL have external pull-ups is
+still open (Q3).
+
+| Module signal | ESP32 GPIO | Kconfig option |
+|---|---|---|
+| SCK | 18 | `SMARTBIN_PIN_SPI_SCLK` |
+| MISO | 19 | `SMARTBIN_PIN_SPI_MISO` |
+| MOSI | 23 | `SMARTBIN_PIN_SPI_MOSI` |
+| CS | 5 | `SMARTBIN_PIN_CAM_CS` |
+| SDA | 21 | `SMARTBIN_PIN_I2C_SDA` |
+| SCL | 22 | `SMARTBIN_PIN_I2C_SCL` |
+| VCC | 3V3 | - (see below) |
+| GND | GND | - |
 
 - **Shared I2C:** the ATECC608A is on the same SDA/SCL pair. The addresses do
   not clash: OV2640 at 7-bit `0x30`, ATECC608A at `0x60` by default. Use
@@ -41,9 +48,8 @@ not been checked against a board. Go by the silkscreen on the module.
   pull-ups (`SMARTBIN_I2C_INTERNAL_PULLUPS`) are weak. It is not known here
   whether the Mini has pull-ups on board.
 - **SPI mode 0**, clock `SMARTBIN_CAM_SPI_CLOCK_HZ`, 8 MHz by default.
-  Arducam's own ESP-IDF examples for the Mega use 12 MHz on ESP32/ESP32-S2
-  and 8 MHz on ESP32-C3. The Mini's maximum is not confirmed here, so stay at
-  8 MHz until frames work.
+  The Mini's maximum SPI clock is not confirmed here, so stay at 8 MHz until
+  frames work.
 - Keep the wires short and give everything a common ground. At 8 MHz,
   jumper wires of up to about 15 cm should be fine; that length is an
   estimate.
@@ -55,13 +61,13 @@ not been checked against a board. Go by the silkscreen on the module.
   input (CS), so it should not upset booting. This has not been checked.
 - Only the camera is on this SPI bus. If you add another SPI device, first
   check that the camera releases MISO while its CS is high. Some Arducam
-  boards are reported not to; this is unverified for these two.
+  boards are reported not to; this is unverified for the Mini.
 
 ## Power and voltage
 
 - **Keep every signal at 3.3 V.** ESP32 GPIOs are not 5 V tolerant.
-- Arducam lists both modules as working from a 3.3 V or a 5 V supply. That
-  is from memory of the product pages and has not been checked here. Unless
+- Arducam lists the module as working from a 3.3 V or a 5 V supply. That
+  is from memory of the product page and has not been checked here. Unless
   you have confirmed that the module's I/O stays at 3.3 V when VCC is 5 V,
   power it from the DevKitC's 3V3 pin.
 - Current: the camera's draw is not measured. As a rough estimate it is
@@ -76,8 +82,8 @@ Run `idf.py menuconfig`. The Smart bin menus are under *Component config*,
 unless the project moves them.
 
 - **Smart bin: camera**
-  - *Camera model*: `Arducam Mini 2MP Plus (OV2640, SPI + I2C)` or
-    `Arducam Mega 3MP / 5MP (SPI only)`.
+  - *Camera model*: `Arducam Mini 2MP Plus (OV2640, SPI + I2C)` (default)
+    or `Test pattern (no camera attached)`.
   - *Frame size*: 320x240 (default), 640x480, 800x600 or 1600x1200.
   - *JPEG quality*: High, Default or Low.
   - *JPEG frame buffer size*: 64 KiB by default. Two buffers are allocated.
@@ -87,41 +93,32 @@ unless the project moves them.
 - **Smart bin: Arducam drivers**: *Capture timeout*, 2000 ms by default
   (an estimate with headroom).
 
-The same choice as `sdkconfig.defaults` lines (example):
+The same choice as `sdkconfig.defaults` lines (example; the Mini is
+already the default):
 
 ```
 CONFIG_SMARTBIN_CAMERA_ARDUCAM_MINI_2MP_PLUS=y
 CONFIG_SMARTBIN_CAMERA_FS_VGA=y
 ```
 
-## What each model supports
+## Frame sizes and quality
 
-| Frame size | Mini 2MP Plus | Mega, sensor id 0x85–0x87 | Mega, sensor id 0x81–0x84 ("legacy") |
-|---|---|---|---|
-| 320x240 | yes | yes | yes |
-| 640x480 | yes | yes | yes |
-| 800x600 | yes | yes | **no**: init returns `ESP_ERR_NOT_SUPPORTED` |
-| 1600x1200 | yes | yes | yes |
-
-The Mega's sensor id is in the boot log and in the driver name, for example
-`Arducam Mega 5MP (sensor id 0x85)`. The legacy split and the missing
-800x600 mode come from Arducam's Mega SDK (`legacyMode()` and the
-`CameraInfo_*_legacy` tables).
+The Mini 2MP Plus does all four sizes: 320x240, 640x480, 800x600 and
+1600x1200. Without PSRAM only the first two are practical; see
+*Known limits*.
 
 JPEG quality mapping:
 
-| `camera_quality_t` | Mini: OV2640 QS register (0–63, lower is better) | Mega: quality register 0x2A |
-|---|---|---|
-| High | 8 | 0 (high) |
-| Default | 12 | 1 (default) |
-| Low | 25 | 2 (low) |
+| `camera_quality_t` | OV2640 QS register (0–63, lower is better) |
+|---|---|
+| High | 8 |
+| Default | 12 |
+| Low | 25 |
 
-The Mini's QS values are starting points. esp32-camera's examples default to
+The QS values are starting points. esp32-camera's examples default to
 12; the other two values are not measured.
 
 ## Known limits
-
-Both modules:
 
 - Each frame is a single-shot capture. The driver starts a capture, waits for
   the module's done flag, then reads the FIFO over SPI in 4 KiB chunks with
@@ -139,7 +136,7 @@ Both modules:
 - The camera.h contract says drivers have no locking, so the capture task
   must be the only caller.
 
-ArduCAM Mini 2MP Plus:
+Specific to the Mini 2MP Plus:
 
 - **The OV2640 register setup is esp32-camera's (Apache-2.0), not ArduCAM's.**
   ArduCAM's tuned tables are under a copyleft licence (LGPL), so they are not
@@ -161,19 +158,6 @@ ArduCAM Mini 2MP Plus:
   length of 0 or 0x7FFFFF is treated as a failed capture.
 - The ATECC608A's wake pulse holds SDA low for a while. The OV2640 should
   ignore it; this has not been checked.
-
-Arducam Mega:
-
-- Everything goes through SPI. Nothing of the Mega appears on the I2C bus.
-- If no Mega is attached, detection retries for up to about 1.7 s before
-  `init()` returns `ESP_ERR_NOT_FOUND`.
-- 5 MP autofocus is not used (the SDK's `setAutoFocus()` is never called).
-  Focus is whatever the module does at power-on; that behaviour is unknown
-  here.
-- Sensor id 0x87 (a 2 MP Mega) is accepted too, although only the 3 MP and
-  5 MP were planned for.
-- How long the Mega takes per capture is unknown. Raise the capture timeout
-  if `ESP_ERR_TIMEOUT` appears at large sizes.
 
 ## ESP32-S3 and ESP32-C3 pin caveats
 
@@ -206,16 +190,13 @@ them are invalid or clash. Change them in *Smart bin: board wiring*.
 
 ## Bring-up checklist (what the logs should say)
 
-1. `arducam_mini: on SPI2, CS GPIO 5, ...` (or `arducam_mega: ...`): the
-   SPI device is attached.
-2. Mini: `OV2640 found (PID 0x26, VER 0x41/0x42)`. Mega:
-   `Arducam Mega 5MP (sensor id 0x85), firmware 20yy-mm-dd, ...`.
+1. `arducam_mini: on SPI2, CS GPIO 5, ...`: the SPI device is attached.
+2. `OV2640 found (PID 0x26, VER 0x41/0x42)`.
 3. `ready: 320x240 JPEG, ...`.
 
 | Log | Likely cause |
 |---|---|
 | `no ArduChip on SPI: test register wrote 0x55, read 0xff` (Mini) | CS, SCK, MOSI or MISO wiring, or no power |
-| `no Arducam Mega on SPI (idle flag never set)` | the same, for the Mega |
 | `no answer from the OV2640 at I2C 0x30` | SDA/SCL swapped or missing, no pull-ups |
 | `spi_bus_add_device failed ... (was board_init() called?)` | firmware order: `board_init()` must run first |
 | `frame dropped: FIFO holds N bytes, buffer is M` | raise the frame buffer size, or lower the frame size or quality |
@@ -224,7 +205,6 @@ them are invalid or clash. Change them in *Smart bin: board wiring*.
 
 ## What only the hardware owner can tell us
 
-- The exact module (Q2) and, for a Mega, the sensor id printed at boot.
-- The chip and board (Q1), and the actual wiring and supply (Q3).
+- Whether SDA/SCL have external pull-ups (Q3), and the flash size (Q1).
 - Whether frames decode and look right, and which way up they are.
 - Whether the Mini's frames need any of the fixes listed above.
