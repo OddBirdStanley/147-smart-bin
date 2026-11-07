@@ -30,7 +30,7 @@ pio device monitor -b 115200           # serial log (Ctrl+C quits)
 
 Add `-e <env>` to `upload` to flash another env. Near its end the boot log
 prints the address to open, for example `ready: http://smartbin.local/ or
-http://192.168.1.50/`.
+http://192.168.1.50/`. On Windows, see *Windows* below.
 
 ## Envs
 
@@ -171,15 +171,59 @@ If the buffers cannot be allocated, the log names the largest free block,
 ## Host tests
 
 ```sh
-firmware/test_host/run.sh
+python3 firmware/test_host/run.py        # Windows: py firmware\test_host\run.py
 ```
 
-gcc and g++ with `-Wall -Wextra -Werror` and ASan/UBSan, plus python3 to
-parse the status JSON. Covers `se_proto.c` (CRC, packet builder, the
-read-only whitelist exhaustively, response checks, config parsing, variant
-guess) and `status_json.cpp` (exact strings, escaping, the three `se`
-shapes, overflow, worst-case size, the API keys). On 2026-11-07: 595 +
-27 checks and 7 JSON documents, all passing.
+A stdlib-only Python script and a host compiler: `$CC`/`$CXX` if set, else
+gcc/g++, else clang/clang++ (MSVC `cl` is not supported). Warnings are
+errors (`-Wall -Wextra -Werror`). ASan and UBSan are on when the compiler
+can build and run a small probe with them; otherwise the tests run without
+them and the script prints why (`--no-sanitizers` forces that path). The
+status JSON is parsed with Python's `json`. Covers `se_proto.c` (CRC,
+packet builder, the read-only whitelist exhaustively, response checks,
+config parsing, variant guess) and `status_json.cpp` (exact strings,
+escaping, the three `se` shapes, overflow, worst-case size, the API keys).
+On 2026-11-07: 595 + 27 checks and 7 JSON documents, all passing on Linux
+with gcc 15.2 and clang 21.1 (sanitizers on) and with gcc and
+`--no-sanitizers`. Not yet run on Windows or macOS.
+
+## Windows
+
+Not yet tested on Windows. The commands above are the same there; what
+differs:
+
+- **PlatformIO**: the PlatformIO IDE extension for VS Code, or PlatformIO
+  Core from the official installer script (`get-platformio.py`). Either
+  puts `pio.exe` in `%USERPROFILE%\.platformio\penv\Scripts\`; add that
+  folder to `PATH` to run `pio` in cmd or PowerShell (the extension's own
+  PlatformIO terminal has it already).
+- **WiFi credentials**: in cmd,
+  `copy firmware\include\secrets.example.h firmware\include\secrets.h`;
+  in PowerShell, `Copy-Item` with the same two paths. Then edit the copy.
+- **Serial port**: upload and monitor find the board's COM port
+  themselves. With more than one port, name it:
+  `pio run -d firmware -t upload --upload-port COM5`,
+  `pio device monitor -b 115200 -p COM5`. `pio device list` shows the ports.
+- **USB-UART driver**: DevKitC boards carry either a Silicon Labs CP210x or
+  a WCH CH340. In Device Manager, under *Ports (COM & LPT)*, the board
+  shows as "Silicon Labs CP210x USB to UART Bridge (COM5)" or "USB-SERIAL
+  CH340 (COM5)". If it sits under *Other devices* with a warning sign
+  instead, its driver is missing: *Properties > Details > Hardware Ids*
+  reads `VID_10C4` for a CP210x (Silicon Labs' CP210x VCP driver) or
+  `VID_1A86` for a CH340 (WCH's CH341SER driver).
+- **Host tests**: `py firmware\test_host\run.py`, or PlatformIO's own
+  `%USERPROFILE%\.platformio\penv\Scripts\python.exe` in place of `py`.
+  They need gcc on `PATH`: MSYS2's UCRT64 gcc
+  (`pacman -S mingw-w64-ucrt-x86_64-gcc`, then add `C:\msys64\ucrt64\bin`
+  to `PATH`), or run them in WSL. MinGW gcc has no ASan, so expect the
+  tests to run without sanitizers there, with a line saying so.
+- **Paths** (a precaution, not verified here): spaces or non-ASCII
+  characters in the project path, or in the user folder where PlatformIO
+  keeps its toolchains, are a known source of trouble for ESP32 toolchains
+  on Windows. A short plain path such as `C:\src\147-smart-bin` avoids
+  them; `PLATFORMIO_CORE_DIR` moves PlatformIO's folder.
+- **Line endings**: `.gitattributes` makes Git check text files out with LF
+  on every OS, so a Windows checkout embeds the same `www/index.html`.
 
 ## Not verified yet
 
@@ -192,3 +236,5 @@ shapes, overflow, worst-case size, the API keys). On 2026-11-07: 595 +
   slow and vanishing clients, and the viewer cap.
 - The SE probe on a real ATECC608A (the chip is not fitted).
 - `pio run -t upload` and `pio device monitor` themselves.
+- Anything on Windows (build, upload, monitor, host tests), and the host
+  tests on macOS.

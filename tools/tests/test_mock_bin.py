@@ -249,6 +249,17 @@ class TestSePresent(Base):
         self.assertRegex(se["i2c_addr"], r"^0x[0-9A-F]{2}$")
 
 
+class TestPortInUse(unittest.TestCase):
+    def test_second_server_fails(self):
+        """A second mock on a port in use fails (on Windows only with SO_REUSEADDR off)."""
+        srv = serve()
+        try:
+            with self.assertRaises(OSError):
+                mock_bin.make_server("127.0.0.1", srv.server_address[1])
+        finally:
+            stop(srv)
+
+
 class TestBadSe(unittest.TestCase):
     def test_bad_mode(self):
         with self.assertRaises(ValueError):
@@ -257,7 +268,7 @@ class TestBadSe(unittest.TestCase):
 
 class TestPageScript(unittest.TestCase):
     def script(self):
-        html = mock_bin.INDEX.read_text()
+        html = mock_bin.INDEX.read_text(encoding="utf-8")
         a = html.index("<script>") + 8
         return html[a:html.index("</script>", a)]
 
@@ -275,7 +286,7 @@ class TestPageScript(unittest.TestCase):
         js = self.script()
         with tempfile.TemporaryDirectory() as d:
             p = Path(d) / "page.js"
-            p.write_text(js)
+            p.write_text(js, encoding="utf-8")
             r = subprocess.run([node, "--check", str(p)], capture_output=True, text=True)
             self.assertEqual(r.returncode, 0, r.stderr)
 

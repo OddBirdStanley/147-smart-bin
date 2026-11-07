@@ -18,6 +18,11 @@ Options: `--host` (127.0.0.1), `--port` (8080), `--fps` (10), `--max-clients` (2
 secure element), `--no-se` (same as `--se off`), `--camera-error`,
 `--start-delay` seconds (0). Stop with Ctrl-C.
 
+On Windows (not yet tested there), use `py` and backslashes, with the same
+options:
+
+    py tools\mock_bin.py
+
 The mock follows the firmware where the contract leaves room: the 503 bodies
 are the exact strings with no newline, only `viewer limit reached` has
 `Retry-After: 2`, `/capture` carries `X-Frame-Seq` and `X-Timestamp-Us`, a
@@ -29,12 +34,14 @@ fails, hex is upper case, and `/api/status` has the firmware's extra fields
 ## View from a phone
 
 Start with `--host 0.0.0.0`, then open `http://<this PC's LAN IP>:8080/` on a phone
-on the same WiFi. A firewall on the PC may block the port. The mock has no
-authentication, so only do this on a network you trust.
+on the same WiFi. A firewall on the PC may block the port; Windows may ask
+whether to let Python on the network (allow private networks only). The
+mock has no authentication, so only do this on a network you trust.
 
 ## Tests
 
     python3 -m unittest discover -s tools/tests -v
+    py -m unittest discover -s tools\tests -v      # Windows (not yet tested there)
 
 The tests bind 127.0.0.1 on an ephemeral port. If `node` is installed, one test also
 runs `node --check` on the page's inline script (skipped otherwise). Another

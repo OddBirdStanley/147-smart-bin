@@ -2,6 +2,7 @@
 """PC-side mock of the smart bin HTTP API (docs/API.md). Stdlib only."""
 import argparse
 import json
+import os
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -108,7 +109,9 @@ class Bin:
         with self.cond:
             st = self.stamps
             fps = 0.0
-            if len(st) >= 2 and not self.camera_error:
+            # st[-1] > st[0]: before Python 3.13, Windows' monotonic clock
+            # moved in steps of about 16 ms.
+            if len(st) >= 2 and st[-1] > st[0] and not self.camera_error:
                 fps = round((len(st) - 1) / (st[-1] - st[0]), 1)
             if self.camera_error:
                 err = "ESP_ERR_NOT_FOUND"
@@ -186,7 +189,7 @@ class Handler(BaseHTTPRequestHandler):
                 self._stream()
             else:
                 self._send(404, "text/plain", b"not found")
-        except (BrokenPipeError, ConnectionResetError):
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
             self.close_connection = True
 
     def _stream(self):
@@ -230,11 +233,18 @@ class Handler(BaseHTTPRequestHandler):
             b.release()
 
 
+class Server(ThreadingHTTPServer):
+    # http.server sets SO_REUSEADDR. On Windows that lets a second server bind
+    # a port already in use, so a second mock on 8080 would start silently;
+    # keep it on POSIX only, where it just allows a quick restart.
+    allow_reuse_address = os.name == "posix"
+    daemon_threads = True
+
+
 def make_server(host="127.0.0.1", port=8080, **kw):
     b = Bin(**kw)
     handler = type("H", (Handler,), {"bin": b})
-    srv = ThreadingHTTPServer((host, port), handler)
-    srv.daemon_threads = True
+    srv = Server((host, port), handler)
     srv.smartbin = b
     b.start()
     return srv

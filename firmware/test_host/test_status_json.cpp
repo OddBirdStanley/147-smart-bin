@@ -1,8 +1,8 @@
 /*
- * Host tests for src/status_json.cpp. Run: test_host/run.sh
+ * Host tests for src/status_json.cpp. Run: test_host/run.py
  *
  * Checks exact output where it matters to the viewer, then writes each
- * document as one line to argv[1]; run.sh parses those with Python's json
+ * document as one line to argv[1]; run.py parses those with Python's json
  * module and checks the docs/API.md keys, so "valid JSON" is not judged by
  * our own code.
  */
@@ -54,7 +54,7 @@ static StatusDoc base()
     return d;
 }
 
-/* Render, check it fits kStatusJsonMax, and hand the line to run.sh. */
+/* Render, check it fits kStatusJsonMax, and hand the line to run.py. */
 static int render(const StatusDoc &d, char *buf)
 {
     const int n = statusJson(buf, kStatusJsonMax, d);
