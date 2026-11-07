@@ -10,15 +10,20 @@ TLS (it is explored but not wired in), OTA, and a provisioning UI.
 ```
             bin                                   phone
  ┌────────────────────────────────┐
- │ ESP32                          │  WiFi   any browser
+ │ ESP32 (Arduino-ESP32 2.0.17)   │  WiFi   any browser
  │  ├ SPI ── Arducam (camera)     │ ──────▶ http://smartbin.local/  (or the IP)
- │  ├ I2C ── Arducam SCCB (Mini)  │
- │  ├ I2C ── ATECC608A            │
+ │  ├ Wire ─ Arducam SCCB (Mini)  │
+ │  ├ Wire ─ ATECC608A (probe)    │
  │  └ HTTP :80  /  /stream        │
  │              /capture          │
  │              /api/status       │
  └────────────────────────────────┘
 ```
+
+Firmware (`firmware/`, PlatformIO): `setup()` starts the buses, the optional SE
+probe, the capture task and its two frame buffers, WiFi, mDNS and HTTP.
+`loop()` answers `/`, `/capture` and `/api/status`; each `/stream` viewer gets
+its own task, so a stream never blocks the other endpoints.
 
 WiFi joins your network (STA) when credentials are configured. If it fails, or no
 credentials are set, the bin opens its own access point (AP).
@@ -27,37 +32,42 @@ credentials are set, the bin opens its own access point (AP).
 
 | # | Decision | Why |
 |---|---|---|
-| D1 | ESP-IDF (C), the newest v5.x stable, pinned in `scripts/`. Not Arduino. | First-class ATECC608A support (esp-cryptoauthlib, esp-tls secure-element hooks). Kconfig handles the hardware we don't know yet. |
+| D1 | ~~ESP-IDF (C), the newest v5.x stable, pinned in `scripts/`. Not Arduino.~~ **Superseded by D10 (2026-11-07).** | First-class ATECC608A support (esp-cryptoauthlib, esp-tls secure-element hooks). Kconfig handles the hardware we don't know yet. |
 | D2 | MJPEG over HTTP | Phone browsers play it in an `<img>` with no app. Not yet tested on a real phone. |
 | D3 | The ESP32 serves the viewer page itself, as one file with no external resources | It works on the bin's own AP with no internet. |
-| D4 | Unknown hardware details are Kconfig options with defaults, not blockers | See `QUESTIONS.md`. |
+| D4 | Unknown hardware details are build options with defaults, not blockers (Kconfig until D10; now `#define`s in `firmware/include/config.h`) | See `QUESTIONS.md`. |
 | D5 | A test-pattern camera, plus a PC mock of the API | The whole path runs with no camera, and the viewer runs with no ESP32. |
-| D6 | ATECC608A use is read-only: no zone writes, no lock, no key generation anywhere in code | Locking is irreversible. That is the owner's call. |
-| D7 | `board` owns one I2C bus (new `i2c_master` driver) and one SPI bus | Camera SCCB and the ATECC608A probably share I2C. The legacy and new I2C drivers abort if both are linked. |
+| D6 | ATECC608A use is read-only: no zone writes, no lock, no key generation anywhere in code. Since 2026-11-07 the firmware sends only Info(Revision) and config-zone Reads: no GenKey in any mode, no Random, no Nonce, no OTP read. | Locking is irreversible. That is the owner's call. |
+| D7 | ~~`board` owns one I2C bus (new `i2c_master` driver) and one SPI bus~~ **Superseded by D10 (2026-11-07): it now means Arduino's `Wire` and `SPI` objects, set up once in `setup()` and shared.** | Camera SCCB and the ATECC608A share I2C. (The legacy/new driver abort cannot happen on ESP-IDF 4.4, which has only the legacy driver.) |
 | D8 | Frame broker: one capture task fills two buffers, and stream clients read the latest frame | The camera FIFO is single-reader. Drivers are never called concurrently. |
 | D9 | Hardware as answered on 2026-11-04: classic ESP32 with no PSRAM, Arducam Mini 2MP Plus, the DevKitC default pins, 3.3 V. The ATECC608A is not installed, so the secure element is off by default and its code is left out of the build. The Mega driver is removed (it is in git history at a178ea9). | The owner's answers to Q1–Q4. |
+| D10 | PlatformIO + Arduino-ESP32 2.0.17 (`platform = espressif32@6.9.0`, ESP-IDF 4.4.7 underneath), board `esp32dev`, no registry libraries. Replaces D1 (2026-11-07). The ESP-IDF tree is at tag `esp-idf-final`. | The owner asked for a simpler firmware. With one known board and camera, the IDF's flexibility (Kconfig, component vtables, managed components) cost more than it gave. Cost: the core's prebuilt IDF 4.4 has no secure-element TLS (`docs/security.md` §3, §8), so the TLS phase needs its own route. |
 
 ## Frozen contracts
 
 Lanes code against these. Change them only through the lead.
 
-- `firmware/components/camera/include/camera.h` and `camera/Kconfig`: the driver vtable, sizes, and model choice
-- `firmware/components/board/include/board.h` and `board/Kconfig`: shared buses and pin symbols
-- `firmware/components/secure_element/include/secure_element.h`: read-only SE API.
-  Its Kconfig must define `SMARTBIN_SE_ENABLE` (bool) and `SMARTBIN_SE_I2C_ADDR`
-  (7-bit, 0 = auto-probe).
+- `firmware/src/camera.h`: `cameraInit()` and `cameraCapture()`, one camera
+  per build (no vtable); `arducam.cpp`, or `testpattern.cpp` in that env
+- `firmware/include/config.h`: every build option and pin name, each
+  `#ifndef`-guarded so `build_flags` can override it
+- `firmware/src/se.h`: read-only SE probe. `config.h` defines
+  `SMARTBIN_SE_ENABLE` (0/1) and `SMARTBIN_SE_I2C_ADDR` (7-bit, 0 = auto-probe).
 - `docs/API.md`: HTTP endpoints, shared by the firmware, the mock, and the viewer
-- `firmware/components/testpattern/frames/frame_01..10.jpg`: 320x240 test frames
-  (ffmpeg `testsrc`), used by the firmware test pattern and by the mock
+- `firmware/testpattern/frame_01..10.jpg`: 320x240 test frames (ffmpeg
+  `testsrc`), used by the `testpattern` env and by the mock
 
 ## Lanes
 
 | Lane | Branch | Owns |
 |---|---|---|
-| L1 fw-core | `lane/fw-core` | `firmware/` project files, `main/` (except `www/`), `components/board/` (except the header and Kconfig), `components/testpattern/` (except `frames/`), `scripts/` |
-| L2 arducam | `lane/arducam` | `firmware/components/arducam/`, `docs/hardware-camera.md` |
-| L3 secure element | `lane/se` | `firmware/components/secure_element/` (except the header), `docs/security.md` |
-| L4 viewer + mock | `lane/viewer` | `firmware/main/www/`, `tools/` |
+| L1 fw-core | `lane/fw-core` | `firmware/platformio.ini`, `firmware/src/` (`main`, `frames`, `http`, `status_json`, `testpattern`), `firmware/test_host/` (except the SE test), `firmware/README.md` |
+| L2 arducam | `lane/arducam` | `firmware/src/arducam.cpp`, `firmware/third_party/`, `docs/hardware-camera.md` |
+| L3 secure element | `lane/se` | `firmware/src/se.cpp`, `firmware/src/se_proto.*`, `firmware/test_host/test_se_proto.c`, `docs/security.md` |
+| L4 viewer + mock | `lane/viewer` | `firmware/www/`, `tools/` |
+
+Lane paths were updated for the PlatformIO tree on 2026-11-07; the lanes
+themselves finished on 2026-11-04.
 
 The lead owns `docs/PLAN.md`, `docs/QUESTIONS.md`, `docs/API.md`, `README.md`, and
 the frozen contracts. Lanes merge into `main` in the order L1, L2, L3, L4, and
@@ -81,5 +91,23 @@ the build check runs after that merge.
   - Six mismatches between the mock and the API, and three in the viewer, are fixed.
   - Results on main: 56 host checks, 689 SE checks and 15 mock tests pass, plus
     host-gcc syntax checks. There is still no real build.
-- The toolchain will be `cam/idfbox.sh`, a bwrap box the owner runs. It is being
-  written.
+- ~~The toolchain will be `cam/idfbox.sh`, a bwrap box the owner runs. It is being
+  written.~~ Superseded by D10.
+- 2026-11-04: the owner added the GitHub remote (OddBirdStanley/147-smart-bin)
+  and pushed `master` (Q11).
+- 2026-11-07: the firmware is rewritten for PlatformIO + Arduino-ESP32 2.0.17
+  (D10) on branch `arduino`; the ESP-IDF tree is tagged `esp-idf-final`.
+  - The HTTP contract (`docs/API.md`) is unchanged. `/stream` is served on
+    port 80 by a task per viewer, with no second port and no redirect.
+  - One camera driver instead of the vtable; the test pattern is its own env.
+    The SE probe is its own env, off by default, and now sends only Info and
+    config-zone Reads (D6).
+  - First real builds: all three envs (`camera`, `testpattern`, `camera-se`)
+    build with no warnings from our files. Static RAM 47,432–47,472 bytes;
+    app 805,705–866,145 bytes in a 1,966,080-byte OTA slot (`min_spiffs.csv`).
+  - Results: 595 SE checks and 27 status-JSON checks (plus 7 JSON documents
+    parsed by Python) pass under ASan/UBSan; 15 mock tests pass.
+  - Size: our firmware C went from 4,346 lines (plus 571 of CMake, Kconfig,
+    sdkconfig and scripts) to 2,127 lines in `src/` (plus 170 in `include/`
+    and 53 in `platformio.ini`); tests from 1,454 to 599 lines. Nothing has
+    run on hardware yet.

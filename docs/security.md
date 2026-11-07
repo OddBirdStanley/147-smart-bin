@@ -5,8 +5,18 @@ ATECC608A today (read-only), and the options for making the phone↔bin connecti
 secure later. It answers no owner question by itself. Q4, Q5 and Q7 in
 `QUESTIONS.md` decide which option fits.
 
-**Status, 2026-11-04.** Nothing here has been compiled with ESP-IDF or run on
-hardware. The C code passes host tests only: gcc, plus a simulated chip that I
+**Status, 2026-11-07.** The firmware moved from ESP-IDF v5.5 to PlatformIO +
+Arduino-ESP32 2.0.17, which runs on ESP-IDF 4.4.7 (PLAN D10). The probe is
+now `firmware/src/se.cpp` on Arduino's `Wire`, built only in the `camera-se`
+env (`SMARTBIN_SE_ENABLE=1`) and compiled out otherwise. It builds; it has
+never run on a chip. Its command list is narrower than before: GenKey and the
+OTP read are gone (§1), so the variant guess no longer uses OTP codes (§5).
+§3's bus analysis and §8's ESP-IDF TLS research were written for ESP-IDF
+v5.x/v6 and are kept as research; notes mark where the Arduino toolchain
+changes them.
+
+**Status, 2026-11-04.** Nothing here had been compiled with ESP-IDF or run on
+hardware. The C code passed host tests only: gcc, plus a simulated chip that I
 wrote from the cryptoauthlib source. Timing and performance figures marked
 *(est.)* are estimates. Phone-side steps are marked *(unverified)*. No TLS is
 implemented in this lane.
@@ -29,27 +39,29 @@ Contents:
 
 ## 1. What the firmware sends to the chip
 
-This is the complete list. `firmware/components/secure_element/` can put
-nothing else on the bus.
+This is the complete list. `firmware/src/se.cpp` and `se_proto.c` can put
+nothing else on the bus, and the default build contains neither.
 
 | # | Bus action | Bytes | When | Effect on the chip |
 |---|---|---|---|---|
-| 1 | Wake pulse: `i2c_master_probe()` of address 0x00 | START, `00`, STOP | start of every session | Wakes it from sleep. Volatile only. |
-| 2 | Presence and busy poll: `i2c_master_probe()` of the chip address | START, `addr<<1`, STOP | after a wake; while a command runs | None. A busy or sleeping chip NACKs. |
+| 1 | Wake pulse: `Wire` address-only write to 0x00 | START, `00`, STOP | start of every session | Wakes it from sleep. Volatile only. |
+| 2 | Presence and busy poll: `Wire` address-only write to the chip address | START, `addr<<1`, STOP | after a wake; while a command runs | None. A busy or sleeping chip NACKs. |
 | 3 | Read a response packet | count byte, then the rest | after a wake; after each command | None |
 | 4 | Word address **Reset** | `00` | before reading each command response | Resets the I/O buffer pointer (volatile) |
 | 5 | Word address **Sleep** | `01` | end of every session | Sleep. Clears volatile state such as TempKey. |
-| 6 | **Info**, mode 0x00 (Revision) | `03 07 30 00 00 00 03 5D` | `se_init()` | None |
-| 7 | **Read** 32 bytes, config zone, blocks 0–3 | `03 07 02 80 <08·b> 00 <crc>` | `se_init()` | None. The config zone is readable in every lock state. |
-| 8 | **Read** 32 bytes, OTP zone, block 0 | `03 07 02 81 00 00 <crc>` | `se_init()`, only when the data zone is locked | None |
-| 9 | **GenKey**, mode 0x00 (public-key computation) | `03 07 40 00 <slot> 00 <crc>` | `se_get_pubkey()`, slot 0–15, only when the config zone is locked and KeyConfig[slot] says P-256 private key with PubInfo = 1 | Computes the public key of an existing private key. Nothing is stored. |
+| 6 | **Info**, mode 0x00 (Revision) | `03 07 30 00 00 00 03 5D` | `seProbe()` at boot | None |
+| 7 | **Read** 32 bytes, config zone, blocks 0–3 | `03 07 02 80 <08·b> 00 <crc>` | `seProbe()`, after Info, only on an ATECC608 | None. The config zone is readable in every lock state. |
 
-Never sent, even behind a Kconfig option: Write (0x12), Lock (0x17), GenKey in
-private-key mode (0x04, which writes a slot), UpdateExtra (0x20, which can
+Until 2026-11-07 the ESP-IDF firmware could also send a Read of OTP block 0
+and GenKey in public-key mode (0x00, `se_get_pubkey()`). The Arduino port
+dropped both: the probe's job is identification only (PLAN D6).
+
+Never sent, even behind a build flag: Write (0x12), Lock (0x17), GenKey in any
+mode (0x04 writes a slot), UpdateExtra (0x20, which can
 permanently change the I2C address on TNGTLS/TFLXTLS parts, see §2), Random
 (0x1B), Nonce (0x16), Sign (0x41), ECDH, Verify, KDF, AES, SelfTest, Read of the
-data zone, word address Idle (0x02), and every Info mode except 0x00. Two of
-these deserve a note:
+OTP or data zone, 4-byte Reads, word address Idle (0x02), and every Info mode
+except 0x00. Two of these deserve a note:
 
 - **Info mode 0x04 with a set-latch parameter changes a persistent latch.** See
   `calib_info_set_latch()` in cryptoauthlib `calib/calib_info.c`. That is why
@@ -61,21 +73,26 @@ these deserve a note:
 
 How this is enforced:
 
-- `se_proto.c` builds commands from a closed enum (`se_cmd_t`). Callers pass only
-  a block or slot number. Opcode and mode bytes are constants.
-- `se_write()` in `secure_element.c` is the only code that writes bytes to the
-  chip. It refuses anything for which `se_tx_is_permitted()` (the whitelist) is
-  false.
-- Compile-time assertions in `se_proto.c` pin GenKey to mode 0x00, Info to mode
-  0x00 and Read to the config and OTP zones. An edit that changes one of those
-  macros stops the build.
-- `test_host/run.sh` builds every command for every 16-bit argument and checks
-  each output against the whitelist and against literal opcode and mode bytes.
-  It also runs `secure_element.c` against a simulated chip and checks two
-  things in every scenario: only whitelisted writes happen, and nothing is
-  written to a probed address before it has answered with a CRC-valid
-  CryptoAuth packet. If some other device sits on one of the probed addresses,
-  it only ever sees probes and reads.
+- `se_proto.c` builds commands from a closed enum (`se_cmd_t`): Info(Revision)
+  and Read of a config block. Callers pass only a block number. Opcode and mode
+  bytes are constants.
+- `seWrite()` in `se.cpp` is the only code that writes bytes to the chip. It
+  refuses anything for which `se_tx_is_permitted()` (the whitelist) is false.
+- Compile-time assertions in `se_proto.c` pin the two opcodes, Info to mode
+  0x00, Read to 32-byte reads of the config zone, and the word addresses. An
+  edit that changes one of those macros stops the build.
+- `firmware/test_host/run.sh` builds every command for every 16-bit argument
+  and checks each output against the whitelist and against literal opcode and
+  mode bytes (exactly 5 commands can be built: 1 Info + 4 config blocks).
+- Nothing is written to a probed address before it has answered with a
+  CRC-valid CryptoAuth packet: `identify()` only wakes, polls and reads, and
+  `seWrite()` targets only the address `identify()` accepted. If some other
+  device sits on a probed address, it only ever sees probes and reads. The
+  ESP-IDF version checked this against a simulated chip; that test was tied to
+  the IDF driver and went with it, so for `se.cpp` this rests on review.
+- `SMARTBIN_SE_ENABLE` is 0 by default and both files compile to nothing then:
+  the default `camera` image has no `se_*` symbols (checked with `nm`,
+  2026-11-07).
 
 ## 2. Factory default I2C addresses
 
@@ -90,8 +107,8 @@ How this is enforced:
 Notes:
 
 - `SMARTBIN_SE_I2C_ADDR = 0` probes 0x35, 0x36, 0x60, 0x38 in that order and
-  takes the first one that answers like an ATECC. Set it to a fixed 7-bit value,
-  in decimal, to probe only that address.
+  takes the first one that answers like an ATECC. Set it to a fixed 7-bit value
+  (for example `-DSMARTBIN_SE_I2C_ADDR=0x35`) to probe only that address.
 - **There is no clash with the camera.** The OV2640 SCCB address is 7-bit 0x30
   (8-bit 0x60/0x61). The blank ATECC608A is 7-bit 0x60 (8-bit 0xC0). Watch for
   the mix of 7-bit and 8-bit notation.
@@ -104,6 +121,15 @@ Notes:
   DevKitC defaults (21/22), and the probe will not find it. See §10.
 
 ## 3. Driver choice
+
+**Since 2026-11-07 (Arduino port):** the probe uses Arduino's `Wire` on the
+shared bus. In core 2.0.17 `Wire` sits on ESP-IDF 4.4's legacy
+`driver/i2c.h` (`cores/esp32/esp32-hal-i2c.c`), and IDF 4.4 has no new
+`i2c_master` driver, so the legacy/new conflict below cannot arise. The core
+also ships no esp-cryptoauthlib, and its prebuilt ESP-IDF libraries are
+configured without `CONFIG_ESP_TLS_USE_SECURE_ELEMENT` (checked in the
+core's `sdkconfig.h`). The rest of this section describes the ESP-IDF v5.x
+firmware and is kept as research.
 
 ### The ESP-IDF conflict, checked in the source
 
@@ -164,14 +190,17 @@ cryptoauthlib v3.7.9.
 
 ### Option (b): a minimal in-house driver. **Chosen.**
 
-- About 980 lines with comments (`se_proto.c`, `se_proto.h`, `secure_element.c`). It implements only the
+- About 980 lines with comments in the ESP-IDF version (`se_proto.c`,
+  `se_proto.h`, `secure_element.c`); 623 lines in the Arduino port
+  (`se_proto.c`, `se_proto.h`, `se.cpp`, `se.h`). It implements only the
   commands in §1, behind a whitelist, compile-time assertions and an exhaustive
   host test.
-- It uses `board_i2c_bus()` with the new `i2c_master` driver only: no second
-  bus, no legacy driver, nothing from esp-cryptoauthlib. Device clock is
-  `CONFIG_SMARTBIN_I2C_FREQ_HZ`.
-- CRC, framing and parsing are pure C and tested on the host. The session logic
-  is tested against a simulated chip.
+- The ESP-IDF version used `board_i2c_bus()` with the new `i2c_master` driver
+  only: no second bus, no legacy driver, nothing from esp-cryptoauthlib. The
+  Arduino port uses `Wire`, at `SMARTBIN_I2C_FREQ_HZ`.
+- CRC, framing and parsing are pure C and tested on the host. The ESP-IDF
+  version's session logic was also tested against a simulated chip; the
+  Arduino port's is not.
 - **Cost:** the TLS phase still needs esp-cryptoauthlib, because esp-tls's
   secure-element support is written against it (§8). In that phase we add
   esp-cryptoauthlib with a replacement I2C HAL in this component (est. ~100
@@ -207,34 +236,30 @@ under `cryptoauthlib/lib/`.
   Sources: the comments in `esp_cryptoauth_utility/firmware/main/handlers.c`,
   and `wake_delay = 1500` in esp-cryptoauthlib `port/atca_cfgs_port.c`. Add
   25 ms if the power-on self test delays the reply (`ATCA_POST_DELAY_MSEC`,
-  `port/atca_config.h`). The firmware makes the pulse with
-  `i2c_master_probe(bus, 0x00)`. The probe has no device handle and always
-  clocks at a fixed 100 kHz (`esp_driver_i2c/i2c_master.c:1152` at v5.3,
-  `:1393` at v5.5.6), whatever `CONFIG_SMARTBIN_I2C_FREQ_HZ` is. It puts
-  address byte 0x00 on the wire, which holds SDA low for 8 bit times, about
-  80 µs. So **no slower clock and no separate device handle are needed.**
-  Fallback, if a later ESP-IDF drops that fixed probe clock: a device at
-  address 0x00 with `scl_speed_hz` ≤ 100 kHz and `disable_ack_check`.
+  `port/atca_config.h`). The firmware makes the pulse with an address-only
+  `Wire` write to 0x00 (`beginTransmission(0x00)`, `endTransmission()`; the
+  core supports zero-length writes). The address byte 0x00 holds SDA low for
+  8 bit times, 80 µs at 100 kHz, so `se.cpp` fails the build if
+  `SMARTBIN_I2C_FREQ_HZ` is above 100 kHz. (The ESP-IDF version used
+  `i2c_master_probe(bus, 0x00)`, which always clocks at 100 kHz.)
 - **Wake reply** `04 11 33 43` (`hal/atca_hal.c:372-390`). **Open
   discrepancy:** the same function hard-codes the self-test-failure reply as
   `04 07 C4 40`, but cryptoauthlib's own `atCRC()` gives `40 C2` for `04 07`.
   Which one a real chip sends needs hardware. The firmware accepts both.
-- **Busy polling with `i2c_master_probe()`.** In v5.3, a NACK during
-  `i2c_master_transmit`/`receive` is logged at error level
-  (`i2c_master.c:124`). The probe suppresses that log (`:1135`). v5.5.6 logs
-  NACKs at debug level (`:163`). Espressif's utility also probes the chip
+- **Busy polling with address-only writes** (`Wire` now; `i2c_master_probe()`
+  in the ESP-IDF version). Espressif's utility also probes the chip
   address-only. That the ATECC608A ignores an address-only write is my reading,
-  not tested.
+  not tested. Whether a NACKed poll prints anything in the Arduino log is not
+  checked.
 - **Execution times** (608, clock divider M0/M1/M2, in ms;
   `calib/calib_execution.c:118-200`): Info 5, Read 5, GenKey 115/215/653,
   Sign 115/220/665, ECDH 75/172/531, Verify 105/295/1085. cryptoauthlib polls
   first after 1 ms, then every 2 ms, up to 2500 ms (`hal/atca_hal.h:181-189`).
-  The firmware waits 1 ms (Info/Read) or 20 ms (GenKey), then polls once per
-  FreeRTOS tick, up to 50 ms or 1000 ms.
+  The firmware waits 1 ms, then polls every 2 ms, up to 50 ms.
 - **Watchdog.** About 1.3 s after wake the chip goes back to sleep (about 13 s
-  with ChipMode bit 2; `calib/calib_command.h:281-283`). In the host model one
-  `se_init()` session takes well under that *(est. for real hardware: tens of
-  ms)*.
+  with ChipMode bit 2; `calib/calib_command.h:281-283`). The boot probe (wake,
+  Info, four Reads) should take well under that *(est.: tens of ms)*. A command
+  that fails is retried once after a fresh wake.
 - **Config-zone layout** (`calib/calib_helpers.c:77-107`,
   `calib/calib_device.h:246-253`, `calib/calib_command.h:278-287`):
   - SN at bytes 0–3 and 8–12; RevNum 4–7; I2C_Address 16; ChipMode 19;
@@ -242,7 +267,8 @@ under `cryptoauthlib/lib/`.
   - LockValue (data/OTP zone) at 86, LockConfig at 87. 0x55 means unlocked;
     anything else counts as locked.
   - KeyConfig at 96 + 2·slot: bit 0 Private, bit 1 PubInfo, bits 2–4 KeyType,
-    where 4 = P-256 (`pkcs11/pkcs11_key.c:570`).
+    where 4 = P-256 (`pkcs11/pkcs11_key.c:570`). The Arduino port reads these
+    bytes with the rest of the zone but no longer decodes them.
 - **Device family.** Revision byte 2 = 0x60 means ATECC608
   (`calib_get_devicetype`). The firmware reads nothing past Info on any other
   family.
@@ -252,26 +278,24 @@ under `cryptoauthlib/lib/`.
 
 ## 5. Variant heuristic
 
-`se_info_t.variant` is a **guess**, made in `se_guess_variant()`. The rules are
+`SeInfo::variant` is a **guess**, made in `se_guess_variant()`. The rules are
 applied in order:
 
 1. Config zone unlocked (LockConfig = 0x55) → `"unprovisioned"`.
 2. Config locked, data zone unlocked → `"unknown"` (a custom setup someone did
    not finish).
-3. Both locked, and OTP bytes 0–7 match a Microchip OTP code → `"TNGTLS"` for
-   `wdNxAjae`, `Rsuy5YJh`, `KQp2ZkD8` or `x6tjuZMy`; `"TFLXTLS"` for `MKMwyhP1`.
-   cryptoauthlib uses these codes to choose a certificate definition
-   (`app/tng/tng_atca.c:46`, `g_tng_cert_def_map`).
-4. Both locked, no OTP match → by address: 0x35 → `"TNGTLS"`, 0x36 →
-   `"TFLXTLS"`.
-5. Otherwise → `"unknown"`.
+3. Both locked → by address: 0x35 → `"TNGTLS"`, 0x36 → `"TFLXTLS"`.
+4. Otherwise → `"unknown"`.
+
+Until 2026-11-07 a rule before 3 matched OTP bytes 0–7 against Microchip's OTP
+codes (`wdNxAjae`, `Rsuy5YJh`, `KQp2ZkD8`, `x6tjuZMy` → TNGTLS; `MKMwyhP1` →
+TFLXTLS; cryptoauthlib `app/tng/tng_atca.c:46`). The OTP read is gone, so a
+Trust&GO or TrustFLEX part moved to another address is now `"unknown"`.
 
 Limits:
 
-- The OTP codes identify certificate formats, not product names. A Trust&GO for
-  LoRa part (`BxZvm6q2` and similar) is reported as `"unknown"`.
 - A custom-configured chip that someone moved to 0x35 would be reported as
-  TNGTLS by rule 4.
+  TNGTLS by rule 3.
 - An Espressif-provisioned WROOM-32SE TrustCUSTOM chip shows up as `"unknown"`
   if it is locked, or `"unprovisioned"` if not.
 - `variant` is never NULL.
@@ -333,7 +357,10 @@ boot and flash encryption would matter there, and they are separate work.
 **Provisioning, by chip variant.**
 
 - **TNGTLS: no chip writes.**
-  1. Read the slot-0 public key (`se_get_pubkey(0)`, already implemented).
+  1. Read the slot-0 public key. That takes GenKey in public-key mode (0x00),
+     which computes the key and stores nothing. The ESP-IDF firmware had it
+     (`se_get_pubkey()`); the Arduino port does not, because D6 now excludes
+     GenKey in every mode. Bringing it back needs the owner's word.
   2. On the PC, the CA issues a certificate for that key. No CSR is needed,
      because the CA is ours. Proof of possession can be a signed challenge in
      a later phase.
@@ -342,14 +369,20 @@ boot and flash encryption would matter there, and they are separate work.
   of no use to a browser: its subject is not our hostname and phones do not
   trust Microchip's root.
 - **TFLXTLS.** Expected to work the same way for slot 0. Confirm by reading
-  KeyConfig[0]: `se_get_pubkey(0)` reports whether the slot qualifies. No
-  writes.
+  KeyConfig[0] (config-zone bytes 96–97, which the probe already reads but does
+  not decode). No writes.
 - **Blank / TrustCUSTOM.** ⚠ Every step is **irreversible**: write the config
   zone, lock it, generate the slot-0 key (GenKey private), lock the data zone.
   This needs Q5 = yes. The alternative without the chip is a TLS key in ESP32
   flash, which can be extracted unless flash encryption is on.
 
-**ESP-IDF support today, checked in the source.**
+**ESP-IDF support today, checked in the source.** All of this is ESP-IDF
+v5.x/v6. The Arduino core in use since 2026-11-07 ships ESP-IDF 4.4.7 as
+prebuilt libraries with `esp_https_server` and esp-tls server support, but
+without `CONFIG_ESP_TLS_USE_SECURE_ELEMENT` and without esp-cryptoauthlib
+(§3). On that toolchain (A) needs another route, for example rebuilt core
+libraries, plain ESP-IDF, or mbedTLS driven directly; which one is open
+(PLAN D10, §10).
 
 - **v5.3 and v5.5.6: yes, nominally.** The chain is:
   - `esp_https_server.h` `use_secure_element` (v5.5.6
@@ -398,7 +431,8 @@ boot and flash encryption would matter there, and they are separate work.
   `server_key` (`esp_key_config_t`) with `ESP_KEY_SOURCE_PSA` and
   `CONFIG_MBEDTLS_SECURE_ELEMENT_DRIVER_ENABLED`, backed by esp-cryptoauthlib's
   PSA driver (`port/esp_atca_psa.c:115`, which calls `atcab_init()` once). The
-  design is cleaner, but D1 pins v5.x, so this path depends on that decision.
+  design is cleaner. D1 (which pinned v5.x) is superseded by D10, so this
+  path now depends on whether the TLS phase leaves the Arduino core.
 
 **Phone-side trust steps** *(all unverified)*:
 
@@ -494,16 +528,17 @@ This is the only option that covers T4 without opening the home network.
     the phone already trusts.
   - **Performance.** One Sign per check: 115 ms at most at M0.
 - **C2. Viewer token or password.** HTTP Basic auth, or a token in a cookie or
-  the URL, checked in our handlers with `httpd_req_get_hdr_value_str()`.
-  `esp_http_server` has no auth of its own.
+  the URL, checked in `firmware/src/http.cpp` while it reads the request head
+  (the firmware's HTTP server is its own, on lwIP sockets).
   - It counters T3.
   - Over plain HTTP, Basic auth sends the password in clear (T1), and the video
     is visible anyway.
   - No secure element needed, negligible cost.
   - Phone side: the browser's own password prompt. Whether the `<img>` stream
     reuses the credentials needs a check *(unverified)*.
-- **C3. WPA2 on the bin's own AP.** Standard in ESP-IDF softAP. It keeps out
-  outsiders who lack the passphrase. No secure element involved.
+- **C3. WPA2 on the bin's own AP.** Already there: set
+  `SMARTBIN_WIFI_AP_PASSWORD`. It keeps out outsiders who lack the passphrase.
+  No secure element involved.
 
 ## 9. Recommendation and phased plan
 
@@ -522,21 +557,24 @@ This is the only option that covers T4 without opening the home network.
 
 **Phased plan.**
 
-0. **Done in this lane.** A read-only probe whose results appear in
-   `/api/status`: address, revision, serial, locks, variant guess.
+0. **Done in this lane.** A read-only probe (env `camera-se`) whose results
+   appear in `/api/status`: address, revision, serial, locks, variant guess.
 1. **Hardware bring-up of the probe** (no writes).
    - Check wake, probe, Info and Read on the real chip, with a logic analyser
      if one is available.
-   - Check `se_get_pubkey(0)`.
-   - Keep the config-zone dump (not secret) to confirm the variant and
-     KeyConfig[0].
+   - Keep a config-zone dump (not secret) to confirm the variant and
+     KeyConfig[0]. The probe reads all 128 bytes but logs only the decoded
+     fields, so this needs a small logging change.
    - Settle the open points in §10. The owner then answers Q4, Q5 and Q7.
 2. **If (A).**
    - PC: a private CA script (openssl) that issues a certificate for the slot-0
      key with the SANs above.
-   - Firmware: esp-cryptoauthlib plus our replacement HAL on `board_i2c_bus()`
-     (shared mutex), and `esp_https_server` with `use_secure_element` and the
-     TCUSTOM type. Port 443, HTTP redirecting to HTTPS.
+   - Firmware (as planned for ESP-IDF v5.x): esp-cryptoauthlib plus our
+     replacement HAL on the shared bus (shared mutex), and `esp_https_server`
+     with `use_secure_element` and the TCUSTOM type. Port 443, HTTP
+     redirecting to HTTPS. On the Arduino core this first needs the route
+     from (A) "ESP-IDF support today", and reading the slot-0 key needs
+     GenKey back (owner's word).
    - Measure handshake time, heap and fps to replace the estimates. Walk
      through the iOS and Android trust steps on real phones.
 3. Add C2 over HTTPS and session tickets. Consider serving the page and the
@@ -548,11 +586,9 @@ This is the only option that covers T4 without opening the home network.
 
 **Unverified:**
 
-- Everything on hardware: the wake pulse via probe, ACK polling, two-part
-  response reads, timings, `se_get_pubkey()`.
+- Everything on hardware: the wake pulse as a `Wire` write to 0x00, ACK
+  polling, two-part response reads, timings, all through Arduino's `Wire`.
 - The self-test reply bytes (§4).
-- How PubInfo works, as used in `se_pubkey_allowed()`. It only stops us sending
-  a GenKey the chip would reject anyway.
 - The WROOM-32SE pin routing and which variant it ships with.
 - The TCUSTOM workaround in esp-tls, and its behaviour with two concurrent
   handshakes.
@@ -565,7 +601,10 @@ This is the only option that covers T4 without opening the home network.
 - Q5: whether irreversible writes are ever allowed.
 - Q7: which of T1–T4 matter.
 - Q1: PSRAM or not. It decides whether (A) fits in RAM.
-- D1: whether a later move to ESP-IDF v6 is acceptable for the TLS phase.
+- D10: whether the TLS phase stays on the Arduino core (ESP-IDF 4.4.7) or
+  moves to plain ESP-IDF, v5.x or v6.
+- D6: whether GenKey in public-key mode may come back, to read the slot-0
+  public key for (A) or (B).
 
 ## 11. Sources
 

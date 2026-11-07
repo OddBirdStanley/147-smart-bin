@@ -2,7 +2,7 @@
 
 `mock_bin.py` implements the HTTP API in `docs/API.md` (`/`, `/stream`,
 `/capture`, `/api/status`) with the test frames, so the viewer page
-(`firmware/main/www/index.html`) can be used with no ESP32. Python 3.10+, stdlib only.
+(`firmware/www/index.html`) can be used with no ESP32. Python 3.10+, stdlib only.
 
 ## Run
 
@@ -47,4 +47,5 @@ any browser by this lane. Only the mock and the page's JavaScript syntax are tes
 Untested: rotation layout, fullscreen, snapshot download and its error text,
 the "Camera starting" and camera error messages, the stall and
 reconnect behaviour, and following a `302` from `/stream` to another port
-(a cross-port redirect may make the 503 message probe fall back to a generic message).
+(a cross-port redirect may make the 503 message probe fall back to a generic message;
+the current firmware serves the stream on port 80 and never redirects).
