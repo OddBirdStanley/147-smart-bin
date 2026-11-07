@@ -8,8 +8,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-INDEX = ROOT / "firmware" / "main" / "www" / "index.html"
-FRAMES = ROOT / "firmware" / "components" / "testpattern" / "frames"
+INDEX = ROOT / "firmware" / "www" / "index.html"
+FRAMES = ROOT / "firmware" / "testpattern"
 BOUNDARY = "smartbinframe"
 SE_MODES = ("off", "absent", "present")
 

@@ -2,7 +2,7 @@
 
 `mock_bin.py` implements the HTTP API in `docs/API.md` (`/`, `/stream`,
 `/capture`, `/api/status`) with the test frames, so the viewer page
-(`firmware/main/www/index.html`) can be used with no ESP32. Python 3.10+, stdlib only.
+(`firmware/www/index.html`) can be used with no ESP32. Python 3.10+, stdlib only.
 
 ## Run
 
