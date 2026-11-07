@@ -81,7 +81,7 @@ How this is enforced:
 - Compile-time assertions in `se_proto.c` pin the two opcodes, Info to mode
   0x00, Read to 32-byte reads of the config zone, and the word addresses. An
   edit that changes one of those macros stops the build.
-- `firmware/test_host/run.sh` builds every command for every 16-bit argument
+- `firmware/test_host/run.py` builds every command for every 16-bit argument
   and checks each output against the whitelist and against literal opcode and
   mode bytes (exactly 5 commands can be built: 1 Info + 4 config blocks).
 - Nothing is written to a probed address before it has answered with a

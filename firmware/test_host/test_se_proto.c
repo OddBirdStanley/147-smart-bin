@@ -1,5 +1,5 @@
 /*
- * Host tests for src/se_proto.c (pure C). Run: test_host/run.sh
+ * Host tests for src/se_proto.c (pure C). Run: test_host/run.py
  * No hardware, no Arduino. Vectors whose origin is not our own code are
  * marked with their source.
  */

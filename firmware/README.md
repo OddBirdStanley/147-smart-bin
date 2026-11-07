@@ -171,15 +171,21 @@ If the buffers cannot be allocated, the log names the largest free block,
 ## Host tests
 
 ```sh
-firmware/test_host/run.sh
+python3 firmware/test_host/run.py        # Windows: py firmware\test_host\run.py
 ```
 
-gcc and g++ with `-Wall -Wextra -Werror` and ASan/UBSan, plus python3 to
-parse the status JSON. Covers `se_proto.c` (CRC, packet builder, the
-read-only whitelist exhaustively, response checks, config parsing, variant
-guess) and `status_json.cpp` (exact strings, escaping, the three `se`
-shapes, overflow, worst-case size, the API keys). On 2026-11-07: 595 +
-27 checks and 7 JSON documents, all passing.
+A stdlib-only Python script and a host compiler: `$CC`/`$CXX` if set, else
+gcc/g++, else clang/clang++ (MSVC `cl` is not supported). Warnings are
+errors (`-Wall -Wextra -Werror`). ASan and UBSan are on when the compiler
+can build and run a small probe with them; otherwise the tests run without
+them and the script prints why (`--no-sanitizers` forces that path). The
+status JSON is parsed with Python's `json`. Covers `se_proto.c` (CRC,
+packet builder, the read-only whitelist exhaustively, response checks,
+config parsing, variant guess) and `status_json.cpp` (exact strings,
+escaping, the three `se` shapes, overflow, worst-case size, the API keys).
+On 2026-11-07: 595 + 27 checks and 7 JSON documents, all passing on Linux
+with gcc 15.2 and clang 21.1 (sanitizers on) and with gcc and
+`--no-sanitizers`. Not yet run on Windows or macOS.
 
 ## Not verified yet
 
