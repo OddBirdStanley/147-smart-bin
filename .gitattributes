@@ -1,0 +1,12 @@
+# Every OS checks out the same bytes: text files with LF (so a Windows build
+# embeds the same www/index.html as a Linux one), binaries untouched.
+* text=auto eol=lf
+
+*.jpg binary
+*.jpeg binary
+*.png binary
+*.gif binary
+*.ico binary
+*.bin binary
+*.elf binary
+*.pdf binary
