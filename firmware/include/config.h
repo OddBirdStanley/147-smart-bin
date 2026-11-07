@@ -1,0 +1,157 @@
+/*
+ * config.h - every build option of the smartbin firmware, with its default.
+ *
+ * Override any option with -D in platformio.ini build_flags, for example
+ * -DSMARTBIN_FRAME_WIDTH=640. WiFi credentials go in include/secrets.h
+ * (git-ignored; copy secrets.example.h). Without that file the bin runs its
+ * own access point only.
+ */
+#pragma once
+
+#if __has_include("secrets.h")
+#include "secrets.h"
+#endif
+
+#ifndef SMARTBIN_FW_VERSION
+#define SMARTBIN_FW_VERSION "0.2.0"
+#endif
+
+/* ---- Network --------------------------------------------------------- */
+
+/* DHCP and mDNS name (http://<hostname>.local/). Letters, digits, '-'; 1-32. */
+#ifndef SMARTBIN_HOSTNAME
+#define SMARTBIN_HOSTNAME "smartbin"
+#endif
+
+/* The network to join. An empty SSID means access point only. With a
+ * password, only WPA2 or newer networks are accepted (Arduino-ESP32's
+ * default minimum). */
+#ifndef SMARTBIN_WIFI_STA_SSID
+#define SMARTBIN_WIFI_STA_SSID ""
+#endif
+#ifndef SMARTBIN_WIFI_STA_PASSWORD
+#define SMARTBIN_WIFI_STA_PASSWORD ""
+#endif
+/* Seconds to try joining before falling back to the access point. */
+#ifndef SMARTBIN_WIFI_STA_TIMEOUT_S
+#define SMARTBIN_WIFI_STA_TIMEOUT_S 15
+#endif
+
+/* The bin's own access point. With APPEND_MAC, the last two bytes of the AP
+ * MAC are appended (smartbin-A1B2), so two bins never share an SSID. */
+#ifndef SMARTBIN_WIFI_AP_SSID
+#define SMARTBIN_WIFI_AP_SSID "smartbin-"
+#endif
+#ifndef SMARTBIN_WIFI_AP_APPEND_MAC
+#define SMARTBIN_WIFI_AP_APPEND_MAC 1
+#endif
+/* 8-63 characters for WPA2. Empty starts an OPEN access point that anyone in
+ * range can join and watch the camera on; the log warns loudly. Any other
+ * length fails the build. */
+#ifndef SMARTBIN_WIFI_AP_PASSWORD
+#define SMARTBIN_WIFI_AP_PASSWORD ""
+#endif
+#ifndef SMARTBIN_WIFI_AP_CHANNEL
+#define SMARTBIN_WIFI_AP_CHANNEL 6
+#endif
+/* Phones connected to the access point at once. */
+#ifndef SMARTBIN_WIFI_AP_MAX_STA
+#define SMARTBIN_WIFI_AP_MAX_STA 4
+#endif
+
+/* ---- Stream ---------------------------------------------------------- */
+
+/* Concurrent /stream viewers, 1-8. Each one costs a 4 KiB task stack plus up
+ * to about 10-15 KB of TCP and WiFi buffers while a frame is in flight (an
+ * estimate). Over the cap: 503 with Retry-After: 2. */
+#ifndef SMARTBIN_STREAM_MAX_CLIENTS
+#define SMARTBIN_STREAM_MAX_CLIENTS 2
+#endif
+/* Seconds a viewer may take to receive one frame before it is dropped. The
+ * viewers share the two frame buffers, so a stalled viewer can pause capture
+ * for at most this long. */
+#ifndef SMARTBIN_SEND_TIMEOUT_S
+#define SMARTBIN_SEND_TIMEOUT_S 5
+#endif
+
+/* ---- Wiring (classic ESP32 DevKitC defaults, confirmed 2026-11-04) ---- */
+
+#ifndef SMARTBIN_PIN_SPI_SCLK
+#define SMARTBIN_PIN_SPI_SCLK 18
+#endif
+#ifndef SMARTBIN_PIN_SPI_MISO
+#define SMARTBIN_PIN_SPI_MISO 19
+#endif
+#ifndef SMARTBIN_PIN_SPI_MOSI
+#define SMARTBIN_PIN_SPI_MOSI 23
+#endif
+#ifndef SMARTBIN_PIN_CAM_CS
+#define SMARTBIN_PIN_CAM_CS 5
+#endif
+/* The I2C bus carries the camera's SCCB and the ATECC608A. Arduino-ESP32
+ * always turns the internal pull-ups on; they are weak, so external 4.7k
+ * pull-ups are better. */
+#ifndef SMARTBIN_PIN_I2C_SDA
+#define SMARTBIN_PIN_I2C_SDA 21
+#endif
+#ifndef SMARTBIN_PIN_I2C_SCL
+#define SMARTBIN_PIN_I2C_SCL 22
+#endif
+/* The Mini's maximum SPI clock is not confirmed; stay at 8 MHz until frames
+ * work. */
+#ifndef SMARTBIN_SPI_CLOCK_HZ
+#define SMARTBIN_SPI_CLOCK_HZ 8000000
+#endif
+#ifndef SMARTBIN_I2C_FREQ_HZ
+#define SMARTBIN_I2C_FREQ_HZ 100000
+#endif
+
+/* ---- Camera ---------------------------------------------------------- */
+
+/* 1 serves the ten embedded test frames instead of the camera (env
+ * testpattern, which also embeds the frames). */
+#ifndef SMARTBIN_TESTPATTERN
+#define SMARTBIN_TESTPATTERN 0
+#endif
+/* 320, 640, 800 or 1600; the height is 3/4 of it. The test pattern is always
+ * 320x240. Without PSRAM only 320 and 640 are practical. */
+#ifndef SMARTBIN_FRAME_WIDTH
+#define SMARTBIN_FRAME_WIDTH 320
+#endif
+#define SMARTBIN_FRAME_HEIGHT (SMARTBIN_FRAME_WIDTH * 3 / 4)
+/* OV2640 JPEG quantiser scale (QS register), 0-63: lower is better and
+ * bigger. 12 is esp32-camera's example default; about 8 for high and 25 for
+ * low quality are starting points, not measured. */
+#ifndef SMARTBIN_JPEG_QUALITY
+#define SMARTBIN_JPEG_QUALITY 12
+#endif
+/* Bytes per JPEG frame buffer, a multiple of 4. Two are allocated at boot,
+ * before WiFi; a frame that does not fit is dropped. The defaults are
+ * estimates: esp32-camera sizes a JPEG buffer at width x height / 5. */
+#ifndef SMARTBIN_FRAME_BUF_SIZE
+#if SMARTBIN_FRAME_WIDTH <= 320
+#define SMARTBIN_FRAME_BUF_SIZE 32768
+#elif SMARTBIN_FRAME_WIDTH <= 640
+#define SMARTBIN_FRAME_BUF_SIZE 49152
+#else
+#define SMARTBIN_FRAME_BUF_SIZE 65536
+#endif
+#endif
+/* How long one capture waits for the frame-done flag. An estimate with
+ * headroom: large sizes and dark scenes (long exposure) take longer. */
+#ifndef SMARTBIN_CAPTURE_TIMEOUT_MS
+#define SMARTBIN_CAPTURE_TIMEOUT_MS 2000
+#endif
+
+/* ---- Secure element (ATECC608A) ------------------------------------- */
+
+/* 1 builds the read-only probe (env camera-se). Off by default: the chip is
+ * not fitted yet. When off, none of its code is compiled. */
+#ifndef SMARTBIN_SE_ENABLE
+#define SMARTBIN_SE_ENABLE 0
+#endif
+/* 7-bit address, or 0 to probe the factory defaults 0x35 (Trust&GO), 0x36
+ * (TrustFLEX), 0x60 (blank) and 0x38 (TrustMANAGER); see docs/security.md. */
+#ifndef SMARTBIN_SE_I2C_ADDR
+#define SMARTBIN_SE_I2C_ADDR 0
+#endif

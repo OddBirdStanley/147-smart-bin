@@ -1,11 +1,8 @@
-# ESP-IDF build output and generated config
-firmware/build/
-firmware/sdkconfig
-firmware/sdkconfig.old
-firmware/managed_components/
+# PlatformIO build output
+firmware/.pio/
 
-# Local secrets (WiFi credentials etc.) - never commit
-firmware/sdkconfig.secrets
+# Local secrets (WiFi credentials) - never commit
+firmware/include/secrets.h
 *.secrets
 
 # Python
