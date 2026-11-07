@@ -115,7 +115,9 @@ void startAccessPoint()
     }
 }
 
-/* mDNS answers on both the STA and the AP interface. */
+/* The core's mDNS (ESP-IDF 4.4) has STA and AP as predefined interfaces
+ * (mdns.h), so the name should answer in either mode; not checked on
+ * hardware. */
 void startMdns()
 {
     if (!MDNS.begin(SMARTBIN_HOSTNAME)) {

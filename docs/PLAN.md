@@ -108,6 +108,6 @@ the build check runs after that merge.
   - Results: 595 SE checks and 27 status-JSON checks (plus 7 JSON documents
     parsed by Python) pass under ASan/UBSan; 15 mock tests pass.
   - Size: our firmware C went from 4,346 lines (plus 571 of CMake, Kconfig,
-    sdkconfig and scripts) to 2,125 lines in `src/` (plus 170 in `include/`
+    sdkconfig and scripts) to 2,127 lines in `src/` (plus 170 in `include/`
     and 53 in `platformio.ini`); tests from 1,454 to 599 lines. Nothing has
     run on hardware yet.
