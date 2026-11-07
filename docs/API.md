@@ -8,7 +8,7 @@ being explored separately (`docs/security.md`). It is not part of this contract 
 
 ## `GET /`
 
-The viewer page (`firmware/main/www/index.html`), `text/html; charset=utf-8`.
+The viewer page (`firmware/www/index.html`), `text/html; charset=utf-8`.
 It is one self-contained file with no external resources, because the phone may be
 on the bin's own access point with no internet.
 
@@ -35,9 +35,10 @@ X-Timestamp-Us: <capture time, µs since boot, decimal>\r\n
 
 - The body is raw multipart, not `Transfer-Encoding: chunked`.
 - A client gets each new frame once. It never gets the same frame twice in a row.
-- The number of concurrent stream clients has a cap (firmware: Kconfig
-  `SMARTBIN_STREAM_MAX_CLIENTS`, default 2). A client over the cap gets
-  `503` with `Retry-After: 2` and the `text/plain` body `viewer limit reached`.
+- The number of concurrent stream clients has a cap (firmware:
+  `SMARTBIN_STREAM_MAX_CLIENTS` in `firmware/include/config.h`, default 2). A
+  client over the cap gets `503` with `Retry-After: 2` and the `text/plain` body
+  `viewer limit reached`.
 - While a stream is open, the other endpoints must keep answering. The firmware
   can serve the stream from a second port, and `/stream` then answers `302` to it.
   The viewer always requests `/stream` and follows the redirect.
@@ -61,7 +62,7 @@ Implementations may add more.
 
 ```json
 {
-  "device":  { "name": "smartbin", "fw_version": "0.1.0", "idf_version": "v5.x.y",
+  "device":  { "name": "smartbin", "fw_version": "0.1.0", "idf_version": "v4.4.7-dirty",
                "chip": "esp32", "uptime_s": 123, "free_heap": 123456 },
   "wifi":    { "mode": "sta", "ssid": "home", "ip": "192.168.1.50", "rssi": -61 },
   "camera":  { "model": "Test pattern", "ok": true, "error": null,
