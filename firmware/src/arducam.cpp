@@ -72,6 +72,8 @@ const sensor_reg *const kSizeTable = OV2640_1600x1200_JPEG;
 #endif
 
 static_assert(SMARTBIN_FRAME_BUF_SIZE % 4 == 0, "SMARTBIN_FRAME_BUF_SIZE must be a multiple of 4");
+static_assert(SMARTBIN_JPEG_QUALITY >= 0 && SMARTBIN_JPEG_QUALITY <= 63,
+              "SMARTBIN_JPEG_QUALITY is the OV2640 QS register, 0-63");
 
 const SPISettings kSpi(SMARTBIN_SPI_CLOCK_HZ, MSBFIRST, SPI_MODE0);
 
