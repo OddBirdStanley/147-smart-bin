@@ -20,7 +20,9 @@ h2{font-size:1rem;margin:0}
 .bar{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
 button{font:inherit;min-height:44px;padding:0 14px;border-radius:8px;border:1px solid var(--bd);background:var(--card);color:var(--fg);cursor:pointer}
 button.p{background:var(--ac);color:var(--acfg);border-color:var(--ac)}
-button:focus-visible,summary:focus-visible{outline:3px solid var(--ac);outline-offset:2px}
+.bar label{display:flex;align-items:center;gap:6px}
+select{font:inherit;min-height:44px;padding:0 10px;border-radius:8px;border:1px solid var(--bd);background:var(--card);color:var(--fg)}
+button:focus-visible,select:focus-visible,summary:focus-visible{outline:3px solid var(--ac);outline-offset:2px}
 .card{background:var(--card);border:1px solid var(--bd);border-radius:8px;padding:10px 12px;margin-top:10px}
 summary{cursor:pointer;min-height:32px;font-weight:600}
 dl{display:grid;grid-template-columns:max-content 1fr;gap:2px 12px;margin:8px 0 0}
@@ -35,6 +37,7 @@ dt{color:var(--mut)}dd{margin:0;word-break:break-all}
 <div id="live" role="status" aria-live="polite"></div>
 <div class="bar">
 <button id="bp" type="button" class="p">Pause</button>
+<label>Label <select id="lb"><option value="bottle">Bottle</option><option value="can">Can</option><option value="other">Other</option></select></label>
 <button id="bs" type="button">Snapshot</button>
 <button id="br" type="button" aria-label="Rotate view 90 degrees">Rotate 0&deg;</button>
 <button id="bf" type="button">Fullscreen</button>
@@ -100,18 +103,25 @@ $("bp").onclick=function(){
   if(paused){clearTimeout(timer);cam.removeAttribute("src");showMsg("Paused")}
   else{showMsg("");fails=0;lastFrames=null;stale=0;connect(true)}
 };
+/* snapshot file name: LABEL-YYYYMMDDTHHMMSS.EXT, local time; the stamp has no
+   "-", so the label is everything before the first one */
+function stamp(d){function p(n){return(n<10?"0":"")+n}
+  return d.getFullYear()+p(d.getMonth()+1)+p(d.getDate())+"T"+p(d.getHours())+p(d.getMinutes())+p(d.getSeconds())}
+function ext(type){var m=/^image\/([a-z0-9]+)/i.exec(type||"");return m?(m[1].toLowerCase()==="jpeg"?"jpg":m[1].toLowerCase()):"jpg"}
+$("lb").onchange=function(){ls("label",this.value)};
 $("bs").onclick=function(){
-  var b=this;b.disabled=true;
+  /* label and time as of the tap, not when the frame arrives */
+  var b=this,lab=$("lb").value,when=new Date();b.disabled=true;
   fetch("/capture",{cache:"no-store"}).then(function(r){
     /* a 503 body says why: "no frame yet" or "camera error" */
     if(!r.ok)return r.text().then(function(t){throw new Error((t||"").trim()||"HTTP "+r.status)},function(){throw new Error("HTTP "+r.status)});
     return r.blob()
   }).then(function(bl){
-    var a=document.createElement("a"),u=URL.createObjectURL(bl);
-    a.href=u;a.download="smartbin-"+new Date().toISOString().replace(/[:.]/g,"-")+".jpg";
+    var a=document.createElement("a"),u=URL.createObjectURL(bl),n=lab+"-"+stamp(when)+"."+ext(bl.type);
+    a.href=u;a.download=n;
     document.body.appendChild(a);a.click();a.remove();
     setTimeout(function(){URL.revokeObjectURL(u)},5000);
-    live.textContent="Snapshot saved.";
+    live.textContent="Snapshot saved as "+n+".";
   }).catch(function(e){live.textContent="Snapshot failed: "+e.message})
   .then(function(){b.disabled=false});
 };
@@ -171,6 +181,8 @@ var r=parseInt(ls("rot"),10);
 if(r===90||r===180||r===270)rot=r;
 setRot(rot);
 if(ls("panel")==="0")$("pan").open=false;
+var l=ls("label");
+if(l){$("lb").value=l;if($("lb").selectedIndex<0)$("lb").selectedIndex=0}
 connect(false);poll();setInterval(poll,2000);
 })();
 </script>
