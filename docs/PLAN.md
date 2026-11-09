@@ -111,3 +111,7 @@ the build check runs after that merge.
     sdkconfig and scripts) to 2,127 lines in `src/` (plus 170 in `include/`
     and 53 in `platformio.ini`); tests from 1,454 to 599 lines. Nothing has
     run on hardware yet.
+- 2026-11-09: the viewer has a Label menu (Bottle, Can, Other), and snapshots are
+  saved as `LABEL-YYYYMMDDTHHMMSS.jpg` in the phone's local time (see
+  `tools/README.md`). Mock and page tests: 18 pass, 2 of them new. The `camera`
+  env still builds (app 806,729 bytes). Not tried in a browser or on a phone.
