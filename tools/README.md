@@ -38,20 +38,32 @@ on the same WiFi. A firewall on the PC may block the port; Windows may ask
 whether to let Python on the network (allow private networks only). The
 mock has no authentication, so only do this on a network you trust.
 
+## Snapshot file names
+
+The page's **Label** menu (Bottle, Can, Other) names each snapshot
+`LABEL-YYYYMMDDTHHMMSS.EXT`, for example `bottle-20261109T153012.jpg`. The time is
+the phone's local time at the tap; `EXT` comes from the `/capture` Content-Type (`jpg`
+for `image/jpeg`, the only type the firmware sends). The stamp has no `-`, so the
+label is everything before the first one. The label is remembered in the browser's
+local storage. Two snapshots in the same second get the same name; what happens to
+the second file is up to the browser (desktop Chrome adds ` (1)`; not checked on
+phones).
+
 ## Tests
 
     python3 -m unittest discover -s tools/tests -v
     py -m unittest discover -s tools\tests -v      # Windows (not yet tested there)
 
 The tests bind 127.0.0.1 on an ephemeral port. If `node` is installed, one test also
-runs `node --check` on the page's inline script (skipped otherwise). Another
-checks that the page's script contains the contract strings it matches on.
+runs `node --check` on the page's inline script and another runs the snapshot
+naming helpers (both skipped otherwise). Others check that the page's script
+contains the contract strings it matches on, and the Label menu's options.
 
 ## What is not verified
 
 The viewer page has not been tried on a real phone (iOS Safari, Android Chrome) or in
 any browser by this lane. Only the mock and the page's JavaScript syntax are tested.
-Untested: rotation layout, fullscreen, snapshot download and its error text,
+Untested: rotation layout, fullscreen, snapshot download, its file name and error text,
 the "Camera starting" and camera error messages, the stall and
 reconnect behaviour, and following a `302` from `/stream` to another port
 (a cross-port redirect may make the 503 message probe fall back to a generic message;
