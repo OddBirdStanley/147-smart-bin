@@ -71,7 +71,9 @@ Implementations may add more.
   "stream":  { "clients": 1, "max_clients": 2 },
   "se":      { "enabled": true, "present": true, "i2c_addr": "0x35",
                "revision": "00006002", "serial": "0123xxxxxxxxxxxxEE",
-               "config_locked": true, "data_locked": true, "variant": "TNGTLS" }
+               "config_locked": true, "data_locked": true, "variant": "TNGTLS" },
+  "classifier": { "enabled": true, "ready": true, "error": null,
+                  "model_bytes": 306952, "arena_bytes": 81920, "runs": 3 }
 }
 ```
 
@@ -89,6 +91,58 @@ Implementations may add more.
   that case the other `se` fields may be missing. When it is enabled but no chip
   answers, `present` is `false` and the chip fields are `null`. `revision` and `serial` are hex
   strings with no separators.
+- `classifier.enabled` is `false` when the firmware is built without the classifier
+  (`SMARTBIN_CLASSIFIER_ENABLE=0`). The other `classifier` fields may then be missing.
+  `ready` is `false` when the classifier could not start, and `error` then says why
+  (a short string such as `"ESP_ERR_NO_MEM"`); otherwise `error` is `null`.
+  `arena_bytes` is the model's tensor arena, `runs` the classifications completed
+  since boot.
+
+## `POST /api/classify`
+
+Runs one classification on the bin and answers with the result. The request has
+no body. The bin takes the first frame captured **after** the request arrives,
+so the result is about what is in front of the camera now. It decodes that JPEG,
+resizes the whole frame to the model's input, and runs the model
+(`tinyML/README.md` has the input contract). This takes a moment. Requests are
+handled one at a time, and other requests may be answered late while a
+classification runs. Open streams keep going.
+
+`200`, `application/json`, `Cache-Control: no-store`:
+
+```json
+{
+  "label": "trash",
+  "trash_probability": 0.83,
+  "threshold": 0.5,
+  "frame":     { "seq": 1234, "timestamp_us": 123456789, "bytes": 7100,
+                 "width": 320, "height": 240 },
+  "timing_ms": { "decode": 95, "invoke": 420, "total": 530 }
+}
+```
+
+- `label` is `"recyclable"` or `"trash"`. It is `"trash"` when
+  `trash_probability >= threshold`.
+- `trash_probability` is the model's dequantized output, 0 to 1. (The current
+  model's output is quantized in steps of 1/256.)
+- `frame` is the frame that was classified. `seq` and `timestamp_us` mean the same
+  as `X-Frame-Seq` and `X-Timestamp-Us`.
+- `timing_ms` holds whole milliseconds measured on the bin. `decode` covers JPEG
+  decoding, resizing, and quantizing. `invoke` is the model alone. `total` runs
+  from the request to the answer, including the wait for a fresh frame.
+- Implementations may add fields. The PC mock adds `"mock": true`.
+
+Errors are `text/plain` with the exact bodies below and no trailing newline:
+
+- `503` `camera error` or `no frame yet`, as for `/capture`. `no frame yet` also
+  covers a camera that produced no fresh frame within its capture timeout.
+- `503` `classifier error`: the classifier could not start. `/api/status`
+  `classifier.error` says why.
+- `500` `classify failed`: this frame could not be decoded or classified, for
+  example because of a corrupt JPEG. The next request may work.
+- `404` `not found`: the firmware was built without the classifier.
+- `405` with `Allow: POST` for any other method on this path. The other paths
+  answer a `POST` with `405` and `Allow: GET`.
 
 ## Reserved (not in the MVP)
 
