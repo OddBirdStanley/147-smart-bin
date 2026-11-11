@@ -1,5 +1,6 @@
 import http.client
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -288,6 +289,38 @@ class TestPageScript(unittest.TestCase):
             p = Path(d) / "page.js"
             p.write_text(js, encoding="utf-8")
             r = subprocess.run([node, "--check", str(p)], capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_label_options(self):
+        """The snapshot label selector offers bottle, can and other, in that order."""
+        html = mock_bin.INDEX.read_text(encoding="utf-8")
+        a = html.index('<select id="lb">')
+        sel = html[a:html.index("</select>", a)]
+        self.assertEqual(re.findall(r'<option value="([^"]*)"', sel), ["bottle", "can", "other"])
+
+    def test_snapshot_name(self):
+        """Snapshots are named LABEL-YYYYMMDDTHHMMSS.EXT in local time."""
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node not installed")
+        js = self.script()
+        a = js.index("function stamp(")
+        helpers = js[a:js.index('$("lb").onchange', a)]
+        checks = """
+const eq = (got, want) => { if (got !== want) throw new Error(JSON.stringify([got, want])); };
+eq(stamp(new Date(2026, 10, 9, 7, 3, 5)), "20261109T070305");
+eq(stamp(new Date(2026, 0, 31, 23, 59, 59)), "20260131T235959");
+eq(ext("image/jpeg"), "jpg");
+eq(ext("image/JPEG; q=1"), "jpg");
+eq(ext("image/png"), "png");
+eq(ext(""), "jpg");
+eq(ext(undefined), "jpg");
+eq(("can-" + stamp(new Date()) + ".jpg").split("-").length, 2);
+"""
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "name.js"
+            p.write_text(helpers + checks, encoding="utf-8")
+            r = subprocess.run([node, str(p)], capture_output=True, text=True)
             self.assertEqual(r.returncode, 0, r.stderr)
 
 
