@@ -2,8 +2,9 @@
 
 **MVP goal:** watch the bin's camera live on a phone over WiFi.
 
-**Not in the MVP:** object classification, what the bin does with a scan result,
-TLS (it is explored but not wired in), OTA, and a provisioning UI.
+**Not in the MVP:** what the bin does with a scan result, TLS (it is explored but
+not wired in), OTA, and a provisioning UI. On-board classification (one frame,
+on request) was added after the MVP on 2026-11-11 (D11).
 
 ## Architecture
 
@@ -17,6 +18,7 @@ TLS (it is explored but not wired in), OTA, and a provisioning UI.
  │  └ HTTP :80  /  /stream        │
  │              /capture          │
  │              /api/status       │
+ │              /api/classify     │
  └────────────────────────────────┘
 ```
 
@@ -41,7 +43,8 @@ credentials are set, the bin opens its own access point (AP).
 | D7 | ~~`board` owns one I2C bus (new `i2c_master` driver) and one SPI bus~~ **Superseded by D10 (2026-11-07): it now means Arduino's `Wire` and `SPI` objects, set up once in `setup()` and shared.** | Camera SCCB and the ATECC608A share I2C. (The legacy/new driver abort cannot happen on ESP-IDF 4.4, which has only the legacy driver.) |
 | D8 | Frame broker: one capture task fills two buffers, and stream clients read the latest frame | The camera FIFO is single-reader. Drivers are never called concurrently. |
 | D9 | Hardware as answered on 2026-11-04: classic ESP32 with no PSRAM, Arducam Mini 2MP Plus, the DevKitC default pins, 3.3 V. The ATECC608A is not installed, so the secure element is off by default and its code is left out of the build. The Mega driver is removed (it is in git history at a178ea9). | The owner's answers to Q1–Q4. |
-| D10 | PlatformIO + Arduino-ESP32 2.0.17 (`platform = espressif32@6.9.0`, ESP-IDF 4.4.7 underneath), board `esp32dev`, no registry libraries. Replaces D1 (2026-11-07). The ESP-IDF tree is at tag `esp-idf-final`. | The owner asked for a simpler firmware. With one known board and camera, the IDF's flexibility (Kconfig, component vtables, managed components) cost more than it gave. Cost: the core's prebuilt IDF 4.4 has no secure-element TLS (`docs/security.md` §3, §8), so the TLS phase needs its own route. |
+| D10 | PlatformIO + Arduino-ESP32 2.0.17 (`platform = espressif32@6.9.0`, ESP-IDF 4.4.7 underneath), board `esp32dev`, no registry libraries. Replaces D1 (2026-11-07). The ESP-IDF tree is at tag `esp-idf-final`. **Amended 2026-11-11 (owner): prefer an existing library over building it in-house; a registry library is allowed when pinned to an exact version in `lib_deps` (the first build of an env then downloads it once). The whole build is now `-std=gnu++17` (ESP_TF needs it).** | The owner asked for a simpler firmware. With one known board and camera, the IDF's flexibility (Kconfig, component vtables, managed components) cost more than it gave. Cost: the core's prebuilt IDF 4.4 has no secure-element TLS (`docs/security.md` §3, §8), so the TLS phase needs its own route. |
+| D11 | On-board classification on request (2026-11-11, the owner's request): `POST /api/classify` classifies the first frame captured after the request with the collaborator's MobileNetV1 0.25 int8 model (`tinyML/`, the 25-epoch export, copied to `firmware/model/` with its sha256). TFLM + ESP-NN come from ESP_TF 2.1.1; the JPEG is decoded by the core's `esp_jpg_decode()` straight into a TF-exact bilinear resize, with no full-frame RGB buffer. Memory (115,848 bytes, host-measured) is taken once after WiFi and only if 48 KiB stays free; otherwise the classifier reports not ready and the rest runs as before. `SMARTBIN_CLASSIFIER_ENABLE` (default 1); env `camera-noml` builds without it. | The owner asked for it, with a viewer button. One shot on request keeps the camera stream and RAM budget intact; no PSRAM rules out a full-frame decode. |
 
 ## Frozen contracts
 
@@ -115,3 +118,18 @@ the build check runs after that merge.
   saved as `LABEL-YYYYMMDDTHHMMSS.jpg` in the phone's local time (see
   `tools/README.md`). Mock and page tests: 18 pass, 2 of them new. The `camera`
   env still builds (app 806,729 bytes). Not tried in a browser or on a phone.
+- 2026-11-11: the collaborator's TinyML model (`tinyML/`, MobileNetV1 0.25, 96x96
+  int8, recyclable/trash) is wired into the firmware (D11), and the viewer has a
+  Classify button next to Snapshot. Lanes `classify-fw` and `classify-ui`, merged.
+  - Builds: `camera` static RAM 51,084 bytes, app 1,208,785 bytes (61 % of the
+    slot), 0 warnings from our files. `testpattern`, `camera-se` and the new
+    `camera-noml` build too (lane figures).
+  - Host results: 595 SE checks, 298 status-JSON checks (plus 12 JSON documents),
+    12 bilinear cases byte-exact against TF's formula, 32 mock and page tests.
+    A host build of the same TFLM code, fed the 9 validation photos through the
+    firmware's resize (PIL decoding, not TJpgDec), classified all 9 correctly;
+    one trash photo scored 0.531, close to the 0.5 threshold.
+  - Not measured: heap after WiFi (the classifier needs 115,848 bytes plus a
+    48 KiB reserve), decode and invoke time, TJpgDec vs libjpeg pixel drift. ESP_TF's
+    author has tested only the ESP32-S3 on core 3.x. Nothing has run on the board,
+    in a browser or on a phone.

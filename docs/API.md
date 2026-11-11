@@ -101,8 +101,9 @@ Implementations may add more.
 ## `POST /api/classify`
 
 Runs one classification on the bin and answers with the result. The request has
-no body. The bin takes the first frame captured **after** the request arrives,
-so the result is about what is in front of the camera now. It decodes that JPEG,
+no body. The bin takes the first frame whose capture **finishes** after the
+request arrives, so the result is about what is in front of the camera now. (Its
+exposure may have started up to one frame earlier.) It decodes that JPEG,
 resizes the whole frame to the model's input, and runs the model
 (`tinyML/README.md` has the input contract). This takes a moment. Requests are
 handled one at a time, and other requests may be answered late while a
