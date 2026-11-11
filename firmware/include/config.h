@@ -143,6 +143,22 @@
 #define SMARTBIN_CAPTURE_TIMEOUT_MS 2000
 #endif
 
+/* ---- Classifier (POST /api/classify) --------------------------------- */
+
+/* 1 builds the trash/recyclable model (model/, see update_model.py) and
+ * TensorFlow Lite Micro with ESP-NN, from the ESP_TF library in
+ * platformio.ini lib_deps. At the end of boot it takes 115,848 bytes of
+ * heap (104,448 of tensor arena, 11,400 of resize rows; README
+ * "Classifier"), and the build grows by about 3.7 KB of static RAM and
+ * 0.4 MB of flash, 0.3 MB of which is the model. 0 leaves all of it out:
+ * /api/classify answers 404 and /api/status says "classifier":
+ * {"enabled": false}. With 0, also drop the library from lib_deps, as env
+ * camera-noml does; otherwise PlatformIO still compiles it (but links
+ * none of it). */
+#ifndef SMARTBIN_CLASSIFIER_ENABLE
+#define SMARTBIN_CLASSIFIER_ENABLE 1
+#endif
+
 /* ---- Secure element (ATECC608A) ------------------------------------- */
 
 /* 1 builds the read-only probe (env camera-se). Off by default: the chip is

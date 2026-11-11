@@ -10,3 +10,4 @@
 *.bin binary
 *.elf binary
 *.pdf binary
+*.tflite binary

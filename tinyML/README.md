@@ -56,11 +56,50 @@ for comparison.
   the generated metadata or the model tensor; do not assume fixed values.
 - Dequantize the single int8 output as `(value - zero_point) * scale`.
   Values at least 0.5 mean **trash**; lower values mean **recyclable**.
-- The model weights are portable TFLite bytes, but the current firmware does
-  not yet include a JPEG decoder or a TensorFlow Lite Micro runtime. Before
-  adding inference to the camera task, measure the model's tensor arena and
-  free heap with WiFi and the frame buffers active. The firmware has a
-  1,966,080-byte OTA app slot, so also check the complete linked image size.
+
+## On the ESP32
+
+The firmware runs this model for `POST /api/classify`; the details are in
+`firmware/README.md` under "Classifier". In short:
+
+- The firmware embeds its own copy, `firmware/model/trash_classifier.tflite`,
+  so retraining here changes nothing on the bin until you copy the new model
+  over and rebuild:
+
+  ```sh
+  python3 firmware/model/update_model.py tinyML/output/epochs25/trash_classifier.tflite
+  pio run -d firmware
+  ```
+
+  The script records the source path, size and SHA-256 in
+  `firmware/model/model_info.h`, and the board checks the SHA-256 at boot.
+  The copy now on the bin is `output/epochs25/` (306,952 bytes, SHA-256
+  `440f054f…5bece19c9f`).
+- The input path follows the contract above: the whole 320x240 frame is
+  decoded, resized with TensorFlow's bilinear formula (half-pixel centres)
+  and quantised as `train.py` does, in float32 with the same rounding. The
+  firmware's host tests check this against the formula bit for bit. The
+  JPEG decoder is a different one (TJpgDec, not libjpeg), so the pixels may
+  differ slightly from training. That is not measured.
+- Runtime: TensorFlow Lite Micro with Espressif's ESP-NN kernels (the ESP_TF
+  library). The firmware registers exactly the model's ops: MUL, ADD,
+  CONV_2D, DEPTHWISE_CONV_2D, MEAN, FULLY_CONNECTED, LOGISTIC. A retrained
+  model with the same architecture needs no code change, only the two
+  commands above. A different
+  architecture may need other ops or a bigger tensor arena (constants in
+  `firmware/src/classifier.cpp`).
+- Memory, measured with a host build of the same runtime: a tensor arena
+  of 73,728 bytes for the activations plus 30,720 bytes for the persistent
+  part (TFLM reports 103,520 bytes in use). With the resize buffers that is 115,848 bytes of heap. The
+  model and runtime add 398,804 bytes to the app image (61 % of the
+  1,966,080-byte OTA slot in all). Whether that heap is free next to WiFi
+  and two stream viewers has not been measured on the board.
+- The nine validation images, decoded on the PC and run through the
+  firmware's resize and a host build of the runtime, are all correct:
+  - recyclable: 0.01953125, 0.1953125, 0.01171875, 0.04296875
+  - trash: 0.8828125, 0.53125, 0.921875, 0.96875, 0.98046875
+
+  These are host results, not on-device ones.
 
 The [Keras MobileNet source](https://github.com/keras-team/keras/blob/master/keras/src/applications/mobilenet.py)
 documents the 0.25 ImageNet checkpoint. The [TensorFlow transfer learning guide](https://www.tensorflow.org/tutorials/images/transfer_learning)

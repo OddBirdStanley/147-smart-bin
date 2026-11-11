@@ -1,10 +1,13 @@
-# Third-party material in the camera driver
+# Third-party material in the firmware
 
-Checked on 2026-11-04; paths updated for the PlatformIO port on 2026-11-07.
-The project itself has no licence yet (docs/QUESTIONS.md Q10). Every file
+Checked on 2026-11-04; paths updated for the PlatformIO port on 2026-11-07;
+the classifier's libraries (sections 2 and 5) added on 2026-11-11. The
+project itself has no licence yet (docs/QUESTIONS.md Q10). Every file
 copied from upstream is in `firmware/third_party/arducam-pico-spi-cam/`,
 unmodified, next to its licence text. The driver (`firmware/src/arducam.cpp`)
-and `firmware/third_party/ArduCAM.h` were written for this project.
+and `firmware/third_party/ArduCAM.h` were written for this project. Nothing
+of sections 2 and 5 is copied into the repository: PlatformIO links it from
+packages it downloads.
 
 ## 1. ArduCAM PICO_SPI_CAM (Arducam): OV2640 tables, vendored
 
@@ -62,11 +65,18 @@ The same tables also ship in the ArduCAM Arduino library (section 4). The
 seven tables used here were compared after stripping whitespace and
 comments: they are identical in both repositories.
 
-## 2. esp32-camera (Espressif): no longer used
+## 2. esp32-camera (Espressif): its JPEG decoder is linked, nothing vendored
 
 - Source: https://github.com/espressif/esp32-camera, commit
   `281d951f75b6559adec3cdb8cf076366da103880` (Apache-2.0, with one file
   under MIT from OpenMV).
+- **Linked since 2026-11-11, from the Arduino core, not from this repo.**
+  The classifier calls `esp_jpg_decode()` (`conversions/esp_jpg_decode.c`,
+  Apache-2.0). That pulls in esp32-camera's copy of ChaN's TJpgDec
+  (`tjpgd.c`, ChaN's permissive licence). Both come prebuilt in the core's
+  `tools/sdk/esp32/lib/libesp32-camera.a`; the core's `versions.txt` names
+  esp32-camera `master f0bb429`. The ESP32 ROM also has a TJpgDec, but this
+  link uses the archive's copy (in flash, `jd_prepare` at `0x401182f8`).
 - Its OV2640 tables (`ov2640_settings.h`, `ov2640_regs.h`) and the two
   licence texts were vendored until 2026-11-04 and are now removed: the
   Mini driver uses Arducam's tables instead (section 1). They are in git
@@ -110,6 +120,48 @@ comments: they are identical in both repositories.
   of them also appear in the 0BSD-licensed PICO_SPI_CAM code.
   **Flagged for the owner:** this is the only place the project leans on
   reading copyleft code.
+
+## 5. ESP_TF 2.1.1: TensorFlow Lite Micro and ESP-NN, linked, not vendored
+
+- Source: the PlatformIO registry package `nickjgniklu/ESP_TF@2.1.1`
+  (https://github.com/Nickjgniklu/ESP_TF), pinned in
+  `firmware/platformio.ini` `lib_deps`. The registry archive's SHA-256 is
+  `5cad65de8f3e781718d7f682f1bb6d7b8c6accb0cd7bd5f787ee2bc77f6259d4`.
+  PlatformIO downloads it into `firmware/.pio/libdeps/` (git-ignored); no
+  file of it is in this repository.
+- What it is: the sources of Espressif's esp-tflite-micro
+  (https://github.com/espressif/esp-tflite-micro), repackaged as an Arduino
+  library. Its TFLM and ESP-NN sources match esp-tflite-micro's releases
+  v1.2.0 to v1.3.2.
+- Licences: the packaging is MIT. Its `LICENSE` adds that "licenses from
+  tensorflow and espressif apply". The bundled code keeps its own headers:
+
+  | Part | Licence | Linked into the firmware |
+  |---|---|---|
+  | TensorFlow Lite Micro (The TensorFlow Authors) | Apache-2.0 | yes |
+  | ESP-NN (Espressif) | Apache-2.0 | yes |
+  | FlatBuffers (Google) | Apache-2.0 | yes |
+  | gemmlowp `fixedpoint` (The Gemmlowp Authors) | Apache-2.0 | yes (headers) |
+  | ruy (Google) | Apache-2.0 | no |
+  | KissFFT (Mark Borgerding) | BSD-3-Clause (`kissfft/COPYING`) | no |
+
+- Obligations: none for building and using the firmware. Apache-2.0 asks
+  that anyone who **distributes** the firmware binary also gives out a copy
+  of the Apache-2.0 licence, and keeps the attribution notices. The
+  package ships no NOTICE file. Flagged for the owner in case binaries are
+  ever handed out.
+- **Owner approval:** on 2026-11-11 the owner allowed a pinned registry
+  library for TFLM. That is an exception to PLAN D10 ("no registry
+  libraries").
+
+## The model
+
+`firmware/model/trash_classifier.tflite` is this project's own model,
+trained in `tinyML/`. It starts from Keras' ImageNet-pretrained MobileNetV1
+0.25 weights (`tinyML/README.md`), so the flashed model carries weights
+derived from them. Keras publishes the applications' weights with their own
+licence terms, and ImageNet has its own terms of use. Neither was checked
+in this change; **flagged for the owner** together with Q10.
 
 ## Not consulted
 

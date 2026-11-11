@@ -131,6 +131,34 @@ int statusJson(char *buf, size_t cap, const StatusDoc &s)
         w.str(s.se.variant);
         w.fmt("}");
     }
+
+    const ClassifierStatus &k = s.cls;
+    if (!k.enabled) {
+        w.fmt(",\"classifier\":{\"enabled\":false}");
+    } else {
+        w.fmt(",\"classifier\":{\"enabled\":true,\"ready\":%s,\"error\":", tf(k.ready));
+        w.str(k.error);
+        w.fmt(",\"model_bytes\":%lu,\"arena_bytes\":%lu,\"arena_used_bytes\":%lu,\"runs\":%lu}",
+              (unsigned long)k.model_bytes, (unsigned long)k.arena_bytes, (unsigned long)k.arena_used_bytes,
+              (unsigned long)k.runs);
+    }
     w.fmt("}");
+    return w.overflow ? -1 : (int)w.len;
+}
+
+int classifyJson(char *buf, size_t cap, const ClassifyResult &r)
+{
+    if (buf == nullptr || cap == 0) {
+        return -1;
+    }
+    buf[0] = '\0';
+    Writer w = { buf, cap, 0, false };
+    /* %.8g prints a multiple of 1/256 exactly, e.g. 0.83203125. */
+    w.fmt("{\"label\":\"%s\",\"trash_probability\":%.8g,\"threshold\":%.8g,", r.trash ? "trash" : "recyclable",
+          (double)r.trash_probability, (double)r.threshold);
+    w.fmt("\"frame\":{\"seq\":%lu,\"timestamp_us\":%lld,\"bytes\":%lu,\"width\":%u,\"height\":%u},",
+          (unsigned long)r.seq, (long long)r.ts_us, (unsigned long)r.bytes, (unsigned)r.width, (unsigned)r.height);
+    w.fmt("\"timing_ms\":{\"decode\":%lu,\"invoke\":%lu,\"total\":%lu}}", (unsigned long)r.decode_ms,
+          (unsigned long)r.invoke_ms, (unsigned long)r.total_ms);
     return w.overflow ? -1 : (int)w.len;
 }
