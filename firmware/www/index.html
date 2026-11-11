@@ -154,9 +154,12 @@ function cstate(c){
   if(c.ready===false)return{hide:false,off:true,title:"Classifier unavailable: "+(c.error||"not ready")};
   return{hide:false,off:false,title:""}}
 function applyC(c){
-  cst=cstate(c);var b=$("bc");
+  var was=cst.off;cst=cstate(c);var b=$("bc");
   b.hidden=cst.hide;b.disabled=busy||cst.off;b.title=cst.title;
-  if(cst.hide)$("res").textContent=""}
+  /* a phone has no hover title: say why in the result line too */
+  if(cst.hide)$("res").textContent="";
+  else if(cst.off&&!busy)showRes(cst.title,"",true);
+  else if(was&&!cst.off)showRes("")}
 function showRes(m,d,bad){var r=$("res");r.textContent="";
   var b=document.createElement("b");b.textContent=m;if(bad)b.className="bad";r.appendChild(b);
   if(d){var s=document.createElement("small");s.textContent=d;r.appendChild(s)}}
@@ -207,6 +210,11 @@ function render(s){
   h+="<h2>Secure element</h2>";
   if(e.enabled===false)h+="<p>Not enabled in this firmware build.</p>";
   else h+=dl([["Present",yn(e.present)],["Variant",v(e.variant)],["Serial",v(e.serial)],["Config locked",yn(e.config_locked)],["Data locked",yn(e.data_locked)]]);
+  var k=s.classifier;
+  if(k){h+="<h2>Classifier</h2>";
+    if(k.enabled===false)h+="<p>Not built into this firmware.</p>";
+    else h+=dl([["Ready",yn(k.ready)],["Error",k.error?'<span class="bad">'+v(k.error)+"</span>":"none"],
+      ["Arena",v(k.arena_bytes)+" bytes"],["Runs",v(k.runs)]]);}
   $("st").innerHTML=h;
 }
 function poll(){
