@@ -2,8 +2,9 @@
  * main.cpp - boot order, WiFi and mDNS; the rest is in frames, http and se.
  *
  * setup(): buses, the optional secure-element probe, the frame buffers (while
- * the heap is still in one piece), WiFi, mDNS, HTTP. loop() answers HTTP
- * requests and keeps the STA link up.
+ * the heap is still in one piece), WiFi, mDNS, HTTP, then the classifier
+ * with what memory is left. loop() answers HTTP requests and keeps the STA
+ * link up.
  */
 #include <Arduino.h>
 #include <ESPmDNS.h>
@@ -13,6 +14,7 @@
 #include <esp_heap_caps.h>
 #include <esp_mac.h>
 
+#include "classifier.h"
 #include "config.h"
 #include "frames.h"
 #include "http.h"
@@ -165,11 +167,20 @@ void setup()
     logHeap("after WiFi start");
 
     startMdns();
-    if (httpStart()) {
+    const bool http = httpStart();
+    logHeap("after HTTP start");
+
+    /* Last, so that WiFi, mDNS and HTTP already have their memory; it takes
+     * its own only if enough stays free for the stream viewers. */
+#if SMARTBIN_CLASSIFIER_ENABLE
+    classifierStart();
+#else
+    Serial.println("classifier: not built in (SMARTBIN_CLASSIFIER_ENABLE=0)");
+#endif
+    if (http) {
         Serial.printf("ready: http://%s.local/ or http://%s/\n", SMARTBIN_HOSTNAME,
                       (WiFi.getMode() == WIFI_MODE_AP ? WiFi.softAPIP() : WiFi.localIP()).toString().c_str());
     }
-    logHeap("after HTTP start");
 }
 
 void loop()

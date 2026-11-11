@@ -2,11 +2,12 @@
 """Host tests for the pure parts of the firmware.
 
 Builds and runs the tests of src/se_proto.c (the secure-element packet layer
-and its read-only whitelist), src/status_json.cpp (the /api/status body) and
-src/bilinear.cpp (the classifier's resize) with warnings as errors and, where
-the compiler can build and run them, ASan/UBSan; then checks the status JSON
-with Python's json module and the resize against a Python reference of
-TensorFlow's bilinear formula. No board, no PlatformIO, stdlib only.
+and its read-only whitelist), src/status_json.cpp (the /api/status and
+POST /api/classify bodies) and src/bilinear.cpp (the classifier's resize)
+with warnings as errors and, where the compiler can build and run them,
+ASan/UBSan; then checks the JSON with Python's json module and the resize
+against a Python reference of TensorFlow's bilinear formula. No board, no
+PlatformIO, stdlib only.
 
     python3 firmware/test_host/run.py      (Windows: py firmware\\test_host\\run.py)
 
@@ -58,6 +59,13 @@ WANT = {
 }
 SE_KEYS = {"enabled", "present", "i2c_addr", "revision", "serial", "config_locked",
            "data_locked", "variant"}
+CLASSIFIER_KEYS = {"enabled", "ready", "error", "model_bytes", "arena_bytes",
+                   "arena_used_bytes", "runs"}
+# classify.jsonl: the 200 body of POST /api/classify.
+CLASSIFY_WANT = {
+    "frame": {"seq", "timestamp_us", "bytes", "width", "height"},
+    "timing_ms": {"decode", "invoke", "total"},
+}
 
 # The resize cases: whole frames of these sizes to the model's 96x96, fed in
 # the decoder's MCUs (16x8 for 4:2:2 JPEGs, 16x16 for 4:2:0), 100x75 being a
@@ -150,7 +158,7 @@ def run(exe, args, tmp):
 
 def json_problems(d):
     problems = []
-    if set(d) != set(WANT) | {"se"}:
+    if set(d) != set(WANT) | {"se", "classifier"}:
         problems.append("top-level keys %s" % sorted(d))
     for k, keys in WANT.items():
         if set(d.get(k, {})) != keys:
@@ -158,11 +166,46 @@ def json_problems(d):
     se = d.get("se", {})
     if se != {"enabled": False} and set(se) != SE_KEYS:
         problems.append("se keys %s" % sorted(se))
+    cls = d.get("classifier", {})
+    if cls != {"enabled": False} and set(cls) != CLASSIFIER_KEYS:
+        problems.append("classifier keys %s" % sorted(cls))
     if not isinstance(d["camera"]["fps"], float):
         problems.append("camera.fps is not a number with a decimal point")
     if d["wifi"]["mode"] not in ("sta", "ap"):
         problems.append("wifi.mode %r" % d["wifi"]["mode"])
     return problems
+
+
+def classify_problems(d):
+    problems = []
+    if set(d) != {"label", "trash_probability", "threshold"} | set(CLASSIFY_WANT):
+        problems.append("top-level keys %s" % sorted(d))
+    for k, keys in CLASSIFY_WANT.items():
+        if set(d.get(k, {})) != keys:
+            problems.append("%s keys %s" % (k, sorted(d.get(k, {}))))
+    p, t = d.get("trash_probability"), d.get("threshold")
+    if not (isinstance(p, (int, float)) and 0 <= p <= 1 and isinstance(t, (int, float))):
+        problems.append("trash_probability %r, threshold %r" % (p, t))
+    elif d.get("label") != ("trash" if p >= t else "recyclable"):
+        problems.append("label %r for %r against %r" % (d.get("label"), p, t))
+    return problems
+
+
+def check_jsonl(path, what, problems_of):
+    """Parse each line of path with json and check it with problems_of."""
+    docs = fails = 0
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            docs += 1
+            try:
+                problems = problems_of(json.loads(line))
+            except (ValueError, LookupError, TypeError, AttributeError) as e:
+                problems = ["%s: %s" % (type(e).__name__, e)]
+            for p in problems:
+                print("%s line %d: %s" % (os.path.basename(path), docs, p), file=sys.stderr)
+            fails += bool(problems)
+    say("%s JSON checks: %d documents, %d failed" % (what, docs, fails))
+    return fails == 0 and docs > 0
 
 
 _F32 = struct.Struct("<f")
@@ -238,20 +281,7 @@ def check_bilinear(exe, tmp):
 
 
 def check_status_json(path):
-    """Parse each line of path with json and check the docs/API.md keys."""
-    docs = fails = 0
-    with open(path, encoding="utf-8") as f:
-        for line in f:
-            docs += 1
-            try:
-                problems = json_problems(json.loads(line))
-            except (ValueError, LookupError, TypeError, AttributeError) as e:
-                problems = ["%s: %s" % (type(e).__name__, e)]
-            for p in problems:
-                print("status.jsonl line %d: %s" % (docs, p), file=sys.stderr)
-            fails += bool(problems)
-    say("status_json JSON checks: %d documents, %d failed" % (docs, fails))
-    return fails == 0 and docs > 0
+    return check_jsonl(path, "status_json", json_problems)
 
 
 def main():
@@ -301,10 +331,13 @@ def main():
                       [os.path.join(HERE, "test_status_json.cpp"),
                        os.path.join(SRC, "status_json.cpp")],
                       exe, tmp)
-                and run(exe, ["status.jsonl"], tmp)):
+                and run(exe, ["status.jsonl", "classify.jsonl"], tmp)):
             failed.append("status_json")
-        elif not check_status_json(os.path.join(tmp, "status.jsonl")):
-            failed.append("status_json JSON")
+        else:
+            if not check_status_json(os.path.join(tmp, "status.jsonl")):
+                failed.append("status_json JSON")
+            if not check_jsonl(os.path.join(tmp, "classify.jsonl"), "classify", classify_problems):
+                failed.append("classify JSON")
 
         # -ffp-contract=off as in platformio.ini: a fused multiply-add (clang
         # makes them by default on arm64) would round differently from TF.

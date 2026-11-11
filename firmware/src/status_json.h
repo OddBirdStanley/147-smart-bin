@@ -1,12 +1,14 @@
 /*
- * status_json.h - the /api/status body (docs/API.md) from a plain snapshot.
- * No Arduino dependency, so test_host/ builds and checks it with host g++.
+ * status_json.h - the /api/status and POST /api/classify bodies (docs/API.md)
+ * from plain snapshots. No Arduino dependency, so test_host/ builds and
+ * checks them with host g++.
  */
 #pragma once
 
 #include <stddef.h>
 #include <stdint.h>
 
+#include "classifier.h"
 #include "frames.h"
 #include "se.h"
 
@@ -36,7 +38,15 @@ struct StatusDoc {
 
     bool se_enabled;             /* false -> "se": {"enabled": false} */
     SeInfo se;
+
+    ClassifierStatus cls;        /* cls.enabled false -> "classifier": {"enabled": false} */
 };
 
 /* One line of JSON into buf; returns its length, or -1 if cap is too small. */
 int statusJson(char *buf, size_t cap, const StatusDoc &s);
+
+/* Large enough for any classify result. */
+constexpr size_t kClassifyJsonMax = 320;
+
+/* The 200 body of POST /api/classify, the same way. */
+int classifyJson(char *buf, size_t cap, const ClassifyResult &r);

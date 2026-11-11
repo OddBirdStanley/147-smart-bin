@@ -227,6 +227,14 @@ bool cameraInError()
     return failed;
 }
 
+uint32_t frameLatestSeq()
+{
+    portENTER_CRITICAL(&s_mux);
+    const uint32_t seq = s_seq;
+    portEXIT_CRITICAL(&s_mux);
+    return seq;
+}
+
 bool frameWait(uint32_t after_seq, uint32_t timeout_ms, Frame &f)
 {
     const uint32_t start = millis();

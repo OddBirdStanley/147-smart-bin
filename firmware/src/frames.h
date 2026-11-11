@@ -43,6 +43,11 @@ CameraStatus cameraStatus();
 /* Init failed, or captures keep failing. Not true while still starting. */
 bool cameraInError();
 
+/* The seq of the newest frame, 0 before the first one. Waiting with
+ * frameWait(frameLatestSeq(), ...) gives the first frame captured after
+ * this call. */
+uint32_t frameLatestSeq();
+
 /* Wait up to timeout_ms for a frame whose seq is not after_seq (pass the
  * last seq the client got, or 0 for any frame). On true, f is held until
  * frameRelease(). */

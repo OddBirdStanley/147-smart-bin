@@ -1,10 +1,13 @@
 /*
  * http.cpp - the HTTP API (docs/API.md) on lwIP sockets.
  *
- * loop() accepts each connection and answers /, /capture and /api/status
- * itself, then closes it. /stream gets a task of its own per viewer, up to
- * SMARTBIN_STREAM_MAX_CLIENTS, so an open stream never blocks the other
- * endpoints and no second port is needed.
+ * loop() accepts each connection and answers /, /capture, /api/status and
+ * POST /api/classify itself, then closes it. A classification blocks loop()
+ * for its whole run (the model takes a while), so other requests wait in the
+ * listen backlog meanwhile; the stream tasks and the capture task have a
+ * higher priority than loop() and keep going. /stream gets a task of its own
+ * per viewer, up to SMARTBIN_STREAM_MAX_CLIENTS, so an open stream never
+ * blocks the other endpoints and no second port is needed.
  *
  * Why not a server library: Arduino's WebServer serves one client at a time,
  * so a stream would block everything else, and the esp_http_server in this
@@ -24,6 +27,7 @@
 #include <lwip/sockets.h>
 #include <string.h>
 
+#include "classifier.h"
 #include "config.h"
 #include "frames.h"
 #include "http.h"
@@ -45,6 +49,7 @@ constexpr uint32_t kRequestTimeoutMs = 5000; /* for the whole request head */
 constexpr size_t kRequestMax = 4096; /* request head bytes read before giving up */
 constexpr uint32_t kStreamStack = 4096;
 constexpr char k503[] = "503 Service Unavailable";
+constexpr char k405[] = "405 Method Not Allowed";
 constexpr char kNoStore[] = "Cache-Control: no-store\r\n";
 
 int s_listen = -1;
@@ -277,6 +282,9 @@ void status(int fd)
     d.se_enabled = true;
     d.se = seInfo();
 #endif
+#if SMARTBIN_CLASSIFIER_ENABLE
+    d.cls = classifierStatus();
+#endif
 
     static char body[kStatusJsonMax]; /* loop() is the only caller */
     const int n = statusJson(body, sizeof(body), d);
@@ -287,23 +295,67 @@ void status(int fd)
     }
 }
 
+#if SMARTBIN_CLASSIFIER_ENABLE
+void classifyRequest(int fd, int64_t start_us)
+{
+    ClassifyResult r;
+    switch (classify(start_us, r)) {
+    case ClassifyError::NotReady:
+        text(fd, k503, "classifier error");
+        return;
+    case ClassifyError::CameraError:
+        text(fd, k503, "camera error");
+        return;
+    case ClassifyError::NoFrame:
+        text(fd, k503, "no frame yet");
+        return;
+    case ClassifyError::Failed:
+        text(fd, "500 Internal Server Error", "classify failed");
+        return;
+    case ClassifyError::None:
+        break;
+    }
+    char body[kClassifyJsonMax];
+    const int n = classifyJson(body, sizeof(body), r);
+    if (n < 0) {
+        text(fd, "500 Internal Server Error", "classify failed");
+    } else {
+        respond(fd, "200 OK", "application/json", kNoStore, body, (size_t)n);
+    }
+}
+#endif
+
 void handle(int fd)
 {
+#if SMARTBIN_CLASSIFIER_ENABLE
+    const int64_t start_us = esp_timer_get_time(); /* for timing_ms.total */
+#endif
     char line[160]; /* "GET /path?query HTTP/1.1"; longer targets are cut off */
     if (!readRequest(fd, line, sizeof(line))) {
         close(fd);
         return;
     }
-    if (strncmp(line, "GET ", 4) != 0) {
-        text(fd, "405 Method Not Allowed", "method not allowed",
-             "Cache-Control: no-store\r\nAllow: GET\r\n");
-        close(fd);
-        return;
+    /* Split "METHOD /path?query HTTP/1.1" into the method and the path. */
+    char *path = strchr(line, ' ');
+    if (path != nullptr) {
+        *path++ = '\0';
+        path[strcspn(path, " ?")] = '\0';
     }
-    char *path = line + 4;
-    path[strcspn(path, " ?")] = '\0';
+    const bool get = path != nullptr && strcmp(line, "GET") == 0;
 
-    if (strcmp(path, "/") == 0) {
+    if (path != nullptr && strcmp(path, "/api/classify") == 0) {
+#if SMARTBIN_CLASSIFIER_ENABLE
+        if (strcmp(line, "POST") == 0) {
+            classifyRequest(fd, start_us);
+        } else {
+            text(fd, k405, "method not allowed", "Cache-Control: no-store\r\nAllow: POST\r\n");
+        }
+#else
+        text(fd, "404 Not Found", "not found");
+#endif
+    } else if (!get) {
+        text(fd, k405, "method not allowed", "Cache-Control: no-store\r\nAllow: GET\r\n");
+    } else if (strcmp(path, "/") == 0) {
         respond(fd, "200 OK", "text/html; charset=utf-8", "Cache-Control: no-cache\r\n", kIndexStart,
                 (size_t)(kIndexEnd - kIndexStart));
     } else if (strcmp(path, "/stream") == 0) {
