@@ -134,11 +134,11 @@ $("bs").onclick=function(){
 var busy=false,cst={off:false,hide:false,title:""};
 function cap(s){return s.charAt(0).toUpperCase()+s.slice(1)}
 /* confidence in the shown label: p for trash, 1-p for recyclable */
-function conf(j){var p=j.trash_probability;
+function conf(j){if(!j||typeof j!=="object")throw new SyntaxError("bad reply");var p=j.trash_probability;
   if(typeof p!=="number"||p<0||p>1||(j.label!=="trash"&&j.label!=="recyclable"))throw new SyntaxError("bad reply");
   return Math.round(100*(j.label==="trash"?p:1-p))}
-function fmtRes(j){var f=j.frame||{},t=j.timing_ms||{},d=[];
-  var m=cap(j.label)+" \u00b7 "+conf(j)+" %";
+function fmtRes(j){var c=conf(j),f=j.frame||{},t=j.timing_ms||{},d=[];
+  var m=cap(j.label)+" \u00b7 "+c+" %";
   if(f.seq!=null)d.push("frame "+f.seq);
   if(typeof t.total==="number")d.push((t.total/1000).toFixed(2)+" s");
   return{main:m,detail:d.join(" \u00b7 ")}}

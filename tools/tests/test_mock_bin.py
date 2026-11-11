@@ -485,7 +485,7 @@ eq(fmtRes(res("trash", 0.5)).main, "Trash \\u00b7 50 %");
 eq(fmtRes(res("recyclable", 0)).main, "Recyclable \\u00b7 100 %");
 eq(fmtRes({label: "trash", trash_probability: 1}).detail, "");
 eq(fmtRes({label: "trash", trash_probability: 0.7, frame: {seq: 5}}).detail, "frame 5");
-for (const bad of [{label: "x", trash_probability: 0.5}, {label: "trash"}, {label: "trash", trash_probability: 2}]) {
+for (const bad of [{label: "x", trash_probability: 0.5}, {label: "trash"}, {label: "trash", trash_probability: 2}, {trash_probability: 0.5}, null, "trash"]) {
   let ok = false; try { fmtRes(bad); } catch (e) { ok = e.name === "SyntaxError"; }
   if (!ok) throw new Error("accepted " + JSON.stringify(bad));
 }
