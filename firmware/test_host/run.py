@@ -2,10 +2,11 @@
 """Host tests for the pure parts of the firmware.
 
 Builds and runs the tests of src/se_proto.c (the secure-element packet layer
-and its read-only whitelist) and src/status_json.cpp (the /api/status body)
-with warnings as errors and, where the compiler can build and run them,
-ASan/UBSan; then checks the status JSON with Python's json module. No board,
-no PlatformIO, stdlib only.
+and its read-only whitelist), src/status_json.cpp (the /api/status body) and
+src/bilinear.cpp (the classifier's resize) with warnings as errors and, where
+the compiler can build and run them, ASan/UBSan; then checks the status JSON
+with Python's json module and the resize against a Python reference of
+TensorFlow's bilinear formula. No board, no PlatformIO, stdlib only.
 
     python3 firmware/test_host/run.py      (Windows: py firmware\\test_host\\run.py)
 
@@ -14,9 +15,12 @@ not supported; on Windows use MSYS2's UCRT64 gcc, or WSL.
 """
 import argparse
 import json
+import math
 import os
+import random
 import shlex
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -54,6 +58,18 @@ WANT = {
 }
 SE_KEYS = {"enabled", "present", "i2c_addr", "revision", "serial", "config_locked",
            "data_locked", "variant"}
+
+# The resize cases: whole frames of these sizes to the model's 96x96, fed in
+# the decoder's MCUs (16x8 for 4:2:2 JPEGs, 16x16 for 4:2:0), 100x75 being a
+# size that is no multiple of either. (W, H, MCU_W, MCU_H, order, quantisation)
+MODEL_QUANT = (1.0, -128)  # the model's input: q = v - 128
+OTHER_QUANT = (0.9, -100)  # rounds off-grid and clamps at 127
+BILINEAR_CASES = [(w, h, mw, mh, order, quant)
+                  for w, h in ((320, 240), (640, 480), (100, 75))
+                  for mw, mh, order, quant in ((16, 8, "raster", MODEL_QUANT),
+                                               (16, 16, "raster", MODEL_QUANT),
+                                               (16, 8, "shuffle", MODEL_QUANT),
+                                               (16, 16, "raster", OTHER_QUANT))]
 
 
 def say(*args):
@@ -149,6 +165,78 @@ def json_problems(d):
     return problems
 
 
+_F32 = struct.Struct("<f")
+
+
+def f32(x):
+    """x rounded to float32. Rounding each +, -, * or / of float32 values,
+    computed in double, gives exactly float32 arithmetic's result."""
+    return _F32.unpack(_F32.pack(x))[0]
+
+
+def tf_bilinear(img, w, h, ow, oh, scale, zp):
+    """img (w x h RGB bytes) resized as tf.image.resize(method="bilinear",
+    antialias=False) does (half-pixel centres; TF's CPU ResizeBilinear kernel:
+    HalfPixelScaler, compute_interpolation_weights, compute_lerp), then
+    rint(v / scale + zp) clamped to int8, all in float32. Returns int8 bytes."""
+    def axis(n_in, n_out):
+        s = f32(n_in / n_out)
+        out = []
+        for i in range(n_out):
+            src = f32(f32((i + 0.5) * s) - 0.5)
+            lo = math.floor(src)
+            out.append((max(lo, 0), min(math.ceil(src), n_in - 1), f32(src - lo)))
+        return out
+
+    scale = f32(scale)
+    out = bytearray()
+    xs = axis(w, ow)
+    for ylo, yhi, fy in axis(h, oh):
+        top, bot = ylo * w * 3, yhi * w * 3
+        for xlo, xhi, fx in xs:
+            for c in range(3):
+                tl, tr = img[top + xlo * 3 + c], img[top + xhi * 3 + c]
+                bl, br = img[bot + xlo * 3 + c], img[bot + xhi * 3 + c]
+                t = f32(tl + f32((tr - tl) * fx))
+                b = f32(bl + f32((br - bl) * fx))
+                v = f32(t + f32((b - t) * fy))
+                q = round(f32(f32(v / scale) + zp))  # round(): half to even, like rintf
+                out.append(max(-128, min(127, q)) & 0xFF)
+    return bytes(out)
+
+
+def check_bilinear(exe, tmp):
+    """Run each BILINEAR_CASES case through exe and compare byte for byte."""
+    ow = oh = 96
+    images, refs, fails = {}, {}, 0
+    for w, h, mw, mh, order, (scale, zp) in BILINEAR_CASES:
+        if (w, h) not in images:
+            n = w * h * 3
+            images[w, h] = random.Random(w * h).getrandbits(8 * n).to_bytes(n, "little")
+            with open(os.path.join(tmp, "in_%dx%d.rgb" % (w, h)), "wb") as f:
+                f.write(images[w, h])
+        if (w, h, scale, zp) not in refs:
+            refs[w, h, scale, zp] = tf_bilinear(images[w, h], w, h, ow, oh, scale, zp)
+        name = "%dx%d in %dx%d MCUs, %s, scale %g, zero point %d" % (w, h, mw, mh, order, scale, zp)
+        out = "out.bin"
+        args = ["in_%dx%d.rgb" % (w, h), str(w), str(h), str(mw), str(mh), order, str(ow), str(oh),
+                f32(scale).hex(), str(zp), out]
+        if not run(exe, args, tmp):
+            fails += 1
+            continue
+        with open(os.path.join(tmp, out), "rb") as f:
+            got = f.read()
+        want = refs[w, h, scale, zp]
+        bad = [i for i in range(len(want)) if i >= len(got) or got[i] != want[i]]
+        if bad or len(got) != len(want):
+            i = bad[0] if bad else len(want)
+            say("FAILED: bilinear %s: %d of %d values differ; first at row %d column %d channel %d"
+                % (name, len(bad), len(want), i // (ow * 3), i // 3 % ow, i % 3))
+            fails += 1
+    say("bilinear checks: %d cases against the TF formula, %d failed" % (len(BILINEAR_CASES), fails))
+    return fails == 0
+
+
 def check_status_json(path):
     """Parse each line of path with json and check the docs/API.md keys."""
     docs = fails = 0
@@ -193,11 +281,11 @@ def main():
 
         failed = []
 
-        # se_proto.c includes config.h for SMARTBIN_SE_ENABLE. A stub turns it
-        # on without pulling in include/config.h (and the WiFi secrets it may
-        # include).
+        # se_proto.c and bilinear.cpp include config.h for their switches. A
+        # stub turns them on without pulling in include/config.h (and the WiFi
+        # secrets it may include).
         with open(os.path.join(tmp, "config.h"), "w", encoding="ascii", newline="\n") as f:
-            f.write("#define SMARTBIN_SE_ENABLE 1\n")
+            f.write("#define SMARTBIN_SE_ENABLE 1\n#define SMARTBIN_CLASSIFIER_ENABLE 1\n")
 
         exe = os.path.join(tmp, "test_se_proto" + EXE)
         if not (build(cc, ["-std=c99", "-pedantic"] + WARN + DEBUG + san + ["-I", tmp, "-I", SRC],
@@ -217,6 +305,18 @@ def main():
             failed.append("status_json")
         elif not check_status_json(os.path.join(tmp, "status.jsonl")):
             failed.append("status_json JSON")
+
+        # -ffp-contract=off as in platformio.ini: a fused multiply-add (clang
+        # makes them by default on arm64) would round differently from TF.
+        exe = os.path.join(tmp, "test_bilinear" + EXE)
+        if not (build(cxx, ["-std=gnu++11", "-ffp-contract=off"] + WARN + DEBUG + san
+                      + ["-I", tmp, "-I", SRC],
+                      [os.path.join(HERE, "test_bilinear.cpp"), os.path.join(SRC, "bilinear.cpp")],
+                      exe, tmp)
+                and run(exe, ["--selftest"], tmp)):
+            failed.append("bilinear")
+        elif not check_bilinear(exe, tmp):
+            failed.append("bilinear TF formula")
 
     if failed:
         say("host tests: FAILED (%s)" % ", ".join(failed))
