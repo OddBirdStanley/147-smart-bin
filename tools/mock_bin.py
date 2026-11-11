@@ -194,7 +194,7 @@ class Bin:
             "camera": {"model": "Test pattern", "ok": err is None, "error": err,
                        "width": 320, "height": 240, "fps": fps,
                        "frames": frames, "dropped": 0, "last_frame_bytes": last,
-                       "frame_buf_bytes": 32768, "frame_buf_psram": False},
+                       "frame_buf_bytes": 16384, "frame_buf_psram": False},
             "stream": {"clients": clients, "max_clients": self.max_clients},
             "se": {"enabled": False},
             "classifier": self.classifier_status(),
@@ -353,7 +353,7 @@ def main():
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--port", type=int, default=8080)
     ap.add_argument("--fps", type=float, default=10)
-    ap.add_argument("--max-clients", type=int, default=2)
+    ap.add_argument("--max-clients", type=int, default=1)
     ap.add_argument("--se", choices=SE_MODES, default="off",
                     help="secure element: off (not built, the firmware "
                          "default), absent (enabled, no chip) or present")

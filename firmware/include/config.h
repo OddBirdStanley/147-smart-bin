@@ -63,9 +63,11 @@
 
 /* Concurrent /stream viewers, 1-8. Each one costs a 4 KiB task stack plus up
  * to about 10-15 KB of TCP and WiFi buffers while a frame is in flight (an
- * estimate). Over the cap: 503 with Retry-After: 2. */
+ * estimate). Over the cap: 503 with Retry-After: 2. 1 by default since
+ * 2026-11-11: on the owner's board the classifier only fits with one (its
+ * heap reserve grows by 16 KiB per viewer; firmware/README.md "Classifier"). */
 #ifndef SMARTBIN_STREAM_MAX_CLIENTS
-#define SMARTBIN_STREAM_MAX_CLIENTS 2
+#define SMARTBIN_STREAM_MAX_CLIENTS 1
 #endif
 /* Seconds a viewer may take to receive one frame before it is dropped. The
  * viewers share the two frame buffers, so a stalled viewer can pause capture
@@ -126,11 +128,14 @@
 #define SMARTBIN_JPEG_QUALITY 12
 #endif
 /* Bytes per JPEG frame buffer, a multiple of 4. Two are allocated at boot,
- * before WiFi; a frame that does not fit is dropped. The defaults are
- * estimates: esp32-camera sizes a JPEG buffer at width x height / 5. */
+ * before WiFi; a frame that does not fit is dropped (camera.dropped). At
+ * 320x240 and quality 12 the 57 frames saved from the owner's camera
+ * (tinyML/dataset) are 3.4-8.0 KB, so 16 KiB leaves twice the largest; the
+ * other sizes are estimates (esp32-camera sizes a JPEG buffer at
+ * width x height / 5). */
 #ifndef SMARTBIN_FRAME_BUF_SIZE
 #if SMARTBIN_FRAME_WIDTH <= 320
-#define SMARTBIN_FRAME_BUF_SIZE 32768
+#define SMARTBIN_FRAME_BUF_SIZE 16384
 #elif SMARTBIN_FRAME_WIDTH <= 640
 #define SMARTBIN_FRAME_BUF_SIZE 49152
 #else

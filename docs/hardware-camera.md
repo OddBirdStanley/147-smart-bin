@@ -86,7 +86,7 @@ The camera is picked by the PlatformIO env: `camera` (the Mini, default) or
 - `SMARTBIN_FRAME_WIDTH`: 320 (default), 640, 800 or 1600; the height is
   3/4 of it. Any other value fails the build.
 - `SMARTBIN_JPEG_QUALITY`: the OV2640 QS register, 0–63, 12 by default.
-- `SMARTBIN_FRAME_BUF_SIZE`: by default 32 KiB at 320x240, 48 KiB at
+- `SMARTBIN_FRAME_BUF_SIZE`: by default 16 KiB at 320x240, 48 KiB at
   640x480 and 64 KiB at the larger sizes. Two buffers are allocated, in
   internal RAM on the owner's board (no PSRAM). Frames bigger than this
   are dropped. See *RAM* in `firmware/README.md`.

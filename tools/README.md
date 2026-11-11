@@ -16,7 +16,7 @@
     python3 tools/mock_bin.py --classifier error  # ready=false: button disabled, POST 503
     python3 tools/mock_bin.py --classify-delay 2 --classify-fail  # slow, then 500
 
-Options: `--host` (127.0.0.1), `--port` (8080), `--fps` (10), `--max-clients` (2),
+Options: `--host` (127.0.0.1), `--port` (8080), `--fps` (10), `--max-clients` (1, like the firmware),
 `--se off|absent|present` (off, like the firmware's default build without the
 secure element), `--no-se` (same as `--se off`), `--camera-error`,
 `--start-delay` seconds (0), `--classifier on|off|error` (on),

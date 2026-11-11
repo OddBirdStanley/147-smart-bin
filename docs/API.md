@@ -36,7 +36,7 @@ X-Timestamp-Us: <capture time, µs since boot, decimal>\r\n
 - The body is raw multipart, not `Transfer-Encoding: chunked`.
 - A client gets each new frame once. It never gets the same frame twice in a row.
 - The number of concurrent stream clients has a cap (firmware:
-  `SMARTBIN_STREAM_MAX_CLIENTS` in `firmware/include/config.h`, default 2). A
+  `SMARTBIN_STREAM_MAX_CLIENTS` in `firmware/include/config.h`, default 1). A
   client over the cap gets `503` with `Retry-After: 2` and the `text/plain` body
   `viewer limit reached`.
 - While a stream is open, the other endpoints must keep answering. The firmware

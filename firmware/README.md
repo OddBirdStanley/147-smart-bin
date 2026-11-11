@@ -122,7 +122,7 @@ the classifier.
   (`src/arducam.cpp`, or `src/testpattern.cpp` in that env). Init is retried
   every 5 s; 5 failed captures in a row put the camera in the error state
   and re-initialise it, except for frames that do not fit the buffer. Two
-  buffers of `SMARTBIN_FRAME_BUF_SIZE` (32 KiB at 320x240) are allocated
+  buffers of `SMARTBIN_FRAME_BUF_SIZE` (16 KiB at 320x240) are allocated
   before WiFi starts. A viewer holds a reference while it sends a frame and
   the task never overwrites a held buffer, so a slow viewer pauses capture
   for at most its send timeout.
@@ -251,8 +251,8 @@ How the memory is allocated, and why:
   of 104 KB or more. The classic ESP32's heap is split into regions, and its
   largest free block is often under 100 KB (estimate).
 - **Only if enough stays free afterwards**: at least
-  (1 + `SMARTBIN_STREAM_MAX_CLIENTS`) × 16 KiB, which is 48 KiB with the
-  default two viewers. That covers each viewer's 4 KiB task and its TCP and
+  (1 + `SMARTBIN_STREAM_MAX_CLIENTS`) × 16 KiB, which is 32 KiB with the
+  default one viewer (48 KiB with two). That covers each viewer's 4 KiB task and its TCP and
   WiFi buffers, plus as much again for the other requests. 16 KiB per viewer
   is an estimate; see *RAM*.
 - Otherwise it frees everything, logs why with the heap figures, and
@@ -260,18 +260,25 @@ How the memory is allocated, and why:
   answers `503 classifier error`, and the rest of the bin works as before.
 - A classification allocates nothing.
 
-**It may not fit.** Nobody has measured the heap left after `setup()`. The
-old ESP-IDF build's estimate was 80–130 KB free after start-up, which would
-not hold 115,848 bytes plus the reserve. The Arduino core does give the
-unused Bluetooth controller's memory back to the heap at start-up, so there
-may be more (estimate). If the boot log says
-`not ready: ESP_ERR_NO_MEM`, try these, in order:
+**It is tight.** The first boot on the owner's board (2026-11-11, with
+2 × 32 KiB frame buffers and two viewers) had 119,736 bytes free after HTTP
+start, largest block 110,580, and the classifier failed with
+`ESP_ERR_NO_MEM`: it needs 115,848 bytes plus the reserve. So the defaults
+changed: frame buffers 2 × 16 KiB (the camera's frames are 3.4–8.0 KB) and
+one viewer. By that log, about 152 KB should then be free after HTTP start,
+leaving about 36 KB after the classifier against the 32 KiB reserve
+(arithmetic, not measured; STA and AP mode may differ). If the boot log
+still says `not ready: ESP_ERR_NO_MEM`:
 
-1. Fewer viewers: `SMARTBIN_STREAM_MAX_CLIENTS=1` lowers the reserve to
-   32 KiB.
-2. Smaller frame buffers: `SMARTBIN_FRAME_BUF_SIZE` is 2 × 32 KiB now, and
-   frames that do not fit are dropped.
+1. Smaller frame buffers still: `SMARTBIN_FRAME_BUF_SIZE=12288`, if
+   `camera.last_frame_bytes` stays well under it and `camera.dropped` does
+   not climb.
+2. Trim the persistent arena to the `used` figure of a boot where the
+   classifier was ready, plus a margin (it was sized from a 64-bit host).
 3. `camera-noml`.
+
+Two viewers need about 12 KB more than the new defaults leave; the
+persistent arena trim may give that, once a ready boot has measured it.
 
 After a model swap, measure the arena again. If the non-persistent part is
 too small, `AllocateTensors` fails, and TFLM's message gives the bytes
@@ -372,7 +379,7 @@ figures, and the capture task and each stream task log how much of their
 stack was never used.
 
 What takes the heap: the core's 8 KiB `loop()` task (before `setup()`),
-then the two frame buffers (2 × 32 KiB by default), a 4 KiB capture task,
+then the two frame buffers (2 × 16 KiB by default), a 4 KiB capture task,
 WiFi, lwIP and mDNS, and per viewer a 4 KiB task plus TCP and WiFi buffers
 while a frame is in flight (about 10–15 KB, an estimate from lwIP's
 5,760-byte `TCP_SND_BUF`). Last in `setup()`, the classifier takes
