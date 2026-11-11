@@ -1,0 +1,241 @@
+train/recycable: 27 images
+train/trash: 21 images
+val/recycable: 4 images
+val/trash: 5 images
+Found 48 files belonging to 2 classes.
+Found 9 files belonging to 2 classes.
+/Users/zicongyu/Desktop/Projects/147-smart-bin/tinyML/train.py:111: UserWarning: `input_shape` is undefined or non-square, or `rows` is not in [128, 160, 192, 224]. Weights for input shape (224, 224) will be loaded as the default.
+  base = tf.keras.applications.MobileNet(
+/Users/zicongyu/Desktop/Projects/147-smart-bin/tinyML/.venv/lib/python3.11/site-packages/keras/src/trainers/epoch_iterator.py:74: UserWarning: `shuffle=True` was passed, but will be ignored since the data `x` was provided as a tf.data.Dataset. The Dataset is expected to already be shuffled (via `.shuffle(buffer_size)`).
+  self.data_adapter = data_adapters.get_data_adapter(
+Epoch 1/25
+WARNING: All log messages before absl::InitializeLog() is called are written to STDERR
+W0000 00:00:1794361667.406853 13888547 op_level_cost_estimator.cc:743] Invalid device specifications for CPU: type: "CPU" model: "0" num_cores: 8 environment { key: "cpu_instruction_set" value: "ARM NEON" } environment { key: "eigen" value: "3.4.90" } l1_cache_size: 16384 l2_cache_size: 524288 l3_cache_size: 524288 memory_size: 268435456
+[1m1/6[0m [32m━━━[0m[37m━━━━━━━━━━━━━━━━━[0m [1m5s[0m 1s/step - accuracy: 0.7500 - loss: 0.6082W0000 00:00:1794361668.936117 13888547 op_level_cost_estimator.cc:743] Invalid device specifications for CPU: type: "CPU" model: "0" num_cores: 8 environment { key: "cpu_instruction_set" value: "ARM NEON" } environment { key: "eigen" value: "3.4.90" } l1_cache_size: 16384 l2_cache_size: 524288 l3_cache_size: 524288 memory_size: 268435456
+[1m6/6[0m [32m━━━━━━━━━━━━━━━━━━━━[0m[37m[0m [1m2s[0m 91ms/step - accuracy: 0.5833 - loss: 1.0503 - val_accuracy: 0.5556 - val_loss: 0.7170
+Epoch 2/25
+[1m1/6[0m [32m━━━[0m[37m━━━━━━━━━━━━━━━━━[0m [1m0s[0m 49ms/step - accuracy: 0.8750 - loss: 0.3439[1m6/6[0m [32m━━━━━━━━━━━━━━━━━━━━[0m[37m[0m [1m0s[0m 18ms/step - accuracy: 0.5833 - loss: 0.8976 - val_accuracy: 0.6667 - val_loss: 0.5667
+Epoch 3/25
+[1m1/6[0m [32m━━━[0m[37m━━━━━━━━━━━━━━━━━[0m [1m0s[0m 48ms/step - accuracy: 0.6250 - loss: 1.0694[1m6/6[0m [32m━━━━━━━━━━━━━━━━━━━━[0m[37m[0m [1m0s[0m 17ms/step - accuracy: 0.6458 - loss: 0.6220 - val_accuracy: 0.8889 - val_loss: 0.4931
+Epoch 4/25
+[1m1/6[0m [32m━━━[0m[37m━━━━━━━━━━━━━━━━━[0m [1m0s[0m 47ms/step - accuracy: 0.5000 - loss: 0.9875W0000 00:00:1794361669.420686 13888547 op_level_cost_estimator.cc:743] Invalid device specifications for CPU: type: "CPU" model: "0" num_cores: 8 environment { key: "cpu_instruction_set" value: "ARM NEON" } environment { key: "eigen" value: "3.4.90" } l1_cache_size: 16384 l2_cache_size: 524288 l3_cache_size: 524288 memory_size: 268435456
+[1m6/6[0m [32m━━━━━━━━━━━━━━━━━━━━[0m[37m[0m [1m0s[0m 17ms/step - accuracy: 0.7500 - loss: 0.6152 - val_accuracy: 0.8889 - val_loss: 0.4504
+Epoch 5/25
+[1m1/6[0m [32m━━━[0m[37m━━━━━━━━━━━━━━━━━[0m [1m0s[0m 48ms/step - accuracy: 0.7500 - loss: 0.4691[1m6/6[0m [32m━━━━━━━━━━━━━━━━━━━━[0m[37m[0m [1m0s[0m 17ms/step - accuracy: 0.7292 - loss: 0.5242 - val_accuracy: 0.8889 - val_loss: 0.3911
+Epoch 6/25
+[1m1/6[0m [32m━━━[0m[37m━━━━━━━━━━━━━━━━━[0m [1m0s[0m 47ms/step - accuracy: 0.8750 - loss: 0.2132[1m6/6[0m [32m━━━━━━━━━━━━━━━━━━━━[0m[37m[0m [1m0s[0m 17ms/step - accuracy: 0.7083 - loss: 0.4418 - val_accuracy: 0.8889 - val_loss: 0.3244
+Epoch 7/25
+[1m1/6[0m [32m━━━[0m[37m━━━━━━━━━━━━━━━━━[0m [1m0s[0m 49ms/step - accuracy: 0.6250 - loss: 0.6240[1m6/6[0m [32m━━━━━━━━━━━━━━━━━━━━[0m[37m[0m [1m0s[0m 17ms/step - accuracy: 0.8750 - loss: 0.3202 - val_accuracy: 0.8889 - val_loss: 0.2867
+Epoch 8/25
+[1m1/6[0m [32m━━━[0m[37m━━━━━━━━━━━━━━━━━[0m [1m0s[0m 46ms/step - accuracy: 0.6250 - loss: 0.6662W0000 00:00:1794361669.923972 13888547 op_level_cost_estimator.cc:743] Invalid device specifications for CPU: type: "CPU" model: "0" num_cores: 8 environment { key: "cpu_instruction_set" value: "ARM NEON" } environment { key: "eigen" value: "3.4.90" } l1_cache_size: 16384 l2_cache_size: 524288 l3_cache_size: 524288 memory_size: 268435456
+[1m6/6[0m [32m━━━━━━━━━━━━━━━━━━━━[0m[37m[0m [1m0s[0m 17ms/step - accuracy: 0.8958 - loss: 0.2982 - val_accuracy: 1.0000 - val_loss: 0.2629
+Epoch 9/25
+[1m1/6[0m [32m━━━[0m[37m━━━━━━━━━━━━━━━━━[0m [1m0s[0m 50ms/step - accuracy: 1.0000 - loss: 0.2093[1m6/6[0m [32m━━━━━━━━━━━━━━━━━━━━[0m[37m[0m [1m0s[0m 17ms/step - accuracy: 0.9167 - loss: 0.2774 - val_accuracy: 1.0000 - val_loss: 0.2494
+Epoch 10/25
+[1m1/6[0m [32m━━━[0m[37m━━━━━━━━━━━━━━━━━[0m [1m0s[0m 48ms/step - accuracy: 0.8750 - loss: 0.2894[1m6/6[0m [32m━━━━━━━━━━━━━━━━━━━━[0m[37m[0m [1m0s[0m 17ms/step - accuracy: 0.9375 - loss: 0.1918 - val_accuracy: 1.0000 - val_loss: 0.2378
+Epoch 11/25
+[1m1/6[0m [32m━━━[0m[37m━━━━━━━━━━━━━━━━━[0m [1m0s[0m 49ms/step - accuracy: 1.0000 - loss: 0.0518[1m6/6[0m [32m━━━━━━━━━━━━━━━━━━━━[0m[37m[0m [1m0s[0m 17ms/step - accuracy: 0.9375 - loss: 0.1957 - val_accuracy: 1.0000 - val_loss: 0.2313
+Epoch 12/25
+[1m1/6[0m [32m━━━[0m[37m━━━━━━━━━━━━━━━━━[0m [1m0s[0m 50ms/step - accuracy: 1.0000 - loss: 0.3351W0000 00:00:1794361670.464455 13888547 op_level_cost_estimator.cc:743] Invalid device specifications for CPU: type: "CPU" model: "0" num_cores: 8 environment { key: "cpu_instruction_set" value: "ARM NEON" } environment { key: "eigen" value: "3.4.90" } l1_cache_size: 16384 l2_cache_size: 524288 l3_cache_size: 524288 memory_size: 268435456
+[1m6/6[0m [32m━━━━━━━━━━━━━━━━━━━━[0m[37m[0m [1m0s[0m 17ms/step - accuracy: 0.9375 - loss: 0.2126 - val_accuracy: 1.0000 - val_loss: 0.2203
+Epoch 13/25
+[1m1/6[0m [32m━━━[0m[37m━━━━━━━━━━━━━━━━━[0m [1m0s[0m 47ms/step - accuracy: 1.0000 - loss: 0.1215[1m6/6[0m [32m━━━━━━━━━━━━━━━━━━━━[0m[37m[0m [1m0s[0m 18ms/step - accuracy: 0.9583 - loss: 0.1748 - val_accuracy: 1.0000 - val_loss: 0.2085
+Epoch 14/25
+[1m1/6[0m [32m━━━[0m[37m━━━━━━━━━━━━━━━━━[0m [1m0s[0m 50ms/step - accuracy: 1.0000 - loss: 0.1144[1m6/6[0m [32m━━━━━━━━━━━━━━━━━━━━[0m[37m[0m [1m0s[0m 18ms/step - accuracy: 0.9583 - loss: 0.1734 - val_accuracy: 1.0000 - val_loss: 0.1993
+Epoch 15/25
+[1m1/6[0m [32m━━━[0m[37m━━━━━━━━━━━━━━━━━[0m [1m0s[0m 50ms/step - accuracy: 1.0000 - loss: 0.0652[1m6/6[0m [32m━━━━━━━━━━━━━━━━━━━━[0m[37m[0m [1m0s[0m 18ms/step - accuracy: 0.9792 - loss: 0.1456 - val_accuracy: 1.0000 - val_loss: 0.1910
+Epoch 16/25
+W0000 00:00:1794361670.941694 13888547 op_level_cost_estimator.cc:743] Invalid device specifications for CPU: type: "CPU" model: "0" num_cores: 8 environment { key: "cpu_instruction_set" value: "ARM NEON" } environment { key: "eigen" value: "3.4.90" } l1_cache_size: 16384 l2_cache_size: 524288 l3_cache_size: 524288 memory_size: 268435456
+[1m1/6[0m [32m━━━[0m[37m━━━━━━━━━━━━━━━━━[0m [1m0s[0m 49ms/step - accuracy: 1.0000 - loss: 0.0343[1m6/6[0m [32m━━━━━━━━━━━━━━━━━━━━[0m[37m[0m [1m0s[0m 17ms/step - accuracy: 1.0000 - loss: 0.1100 - val_accuracy: 1.0000 - val_loss: 0.1839
+Epoch 17/25
+[1m1/6[0m [32m━━━[0m[37m━━━━━━━━━━━━━━━━━[0m [1m0s[0m 49ms/step - accuracy: 1.0000 - loss: 0.0658[1m6/6[0m [32m━━━━━━━━━━━━━━━━━━━━[0m[37m[0m [1m0s[0m 17ms/step - accuracy: 0.9792 - loss: 0.1046 - val_accuracy: 1.0000 - val_loss: 0.1781
+Epoch 18/25
+[1m1/6[0m [32m━━━[0m[37m━━━━━━━━━━━━━━━━━[0m [1m0s[0m 50ms/step - accuracy: 1.0000 - loss: 0.0819[1m6/6[0m [32m━━━━━━━━━━━━━━━━━━━━[0m[37m[0m [1m0s[0m 17ms/step - accuracy: 0.9792 - loss: 0.1294 - val_accuracy: 1.0000 - val_loss: 0.1717
+Epoch 19/25
+[1m1/6[0m [32m━━━[0m[37m━━━━━━━━━━━━━━━━━[0m [1m0s[0m 48ms/step - accuracy: 1.0000 - loss: 0.0695[1m6/6[0m [32m━━━━━━━━━━━━━━━━━━━━[0m[37m[0m [1m0s[0m 17ms/step - accuracy: 0.9792 - loss: 0.1057 - val_accuracy: 1.0000 - val_loss: 0.1691
+Epoch 20/25
+W0000 00:00:1794361671.482462 13888547 op_level_cost_estimator.cc:743] Invalid device specifications for CPU: type: "CPU" model: "0" num_cores: 8 environment { key: "cpu_instruction_set" value: "ARM NEON" } environment { key: "eigen" value: "3.4.90" } l1_cache_size: 16384 l2_cache_size: 524288 l3_cache_size: 524288 memory_size: 268435456
+[1m1/6[0m [32m━━━[0m[37m━━━━━━━━━━━━━━━━━[0m [1m0s[0m 49ms/step - accuracy: 1.0000 - loss: 0.0595[1m6/6[0m [32m━━━━━━━━━━━━━━━━━━━━[0m[37m[0m [1m0s[0m 16ms/step - accuracy: 0.9583 - loss: 0.1003 - val_accuracy: 1.0000 - val_loss: 0.1715
+Epoch 21/25
+[1m1/6[0m [32m━━━[0m[37m━━━━━━━━━━━━━━━━━[0m [1m0s[0m 47ms/step - accuracy: 1.0000 - loss: 0.0454[1m6/6[0m [32m━━━━━━━━━━━━━━━━━━━━[0m[37m[0m [1m0s[0m 16ms/step - accuracy: 0.9792 - loss: 0.1121 - val_accuracy: 1.0000 - val_loss: 0.1770
+Epoch 22/25
+[1m1/6[0m [32m━━━[0m[37m━━━━━━━━━━━━━━━━━[0m [1m0s[0m 48ms/step - accuracy: 1.0000 - loss: 0.1168[1m6/6[0m [32m━━━━━━━━━━━━━━━━━━━━[0m[37m[0m [1m0s[0m 16ms/step - accuracy: 1.0000 - loss: 0.0958 - val_accuracy: 1.0000 - val_loss: 0.1742
+Epoch 23/25
+[1m1/6[0m [32m━━━[0m[37m━━━━━━━━━━━━━━━━━[0m [1m0s[0m 48ms/step - accuracy: 0.8750 - loss: 0.1578W0000 00:00:1794361671.962461 13888547 op_level_cost_estimator.cc:743] Invalid device specifications for CPU: type: "CPU" model: "0" num_cores: 8 environment { key: "cpu_instruction_set" value: "ARM NEON" } environment { key: "eigen" value: "3.4.90" } l1_cache_size: 16384 l2_cache_size: 524288 l3_cache_size: 524288 memory_size: 268435456
+[1m6/6[0m [32m━━━━━━━━━━━━━━━━━━━━[0m[37m[0m [1m0s[0m 17ms/step - accuracy: 0.9583 - loss: 0.1301 - val_accuracy: 1.0000 - val_loss: 0.1658
+Epoch 24/25
+[1m1/6[0m [32m━━━[0m[37m━━━━━━━━━━━━━━━━━[0m [1m0s[0m 49ms/step - accuracy: 1.0000 - loss: 0.0360[1m6/6[0m [32m━━━━━━━━━━━━━━━━━━━━[0m[37m[0m [1m0s[0m 17ms/step - accuracy: 1.0000 - loss: 0.0721 - val_accuracy: 1.0000 - val_loss: 0.1583
+Epoch 25/25
+[1m1/6[0m [32m━━━[0m[37m━━━━━━━━━━━━━━━━━[0m [1m0s[0m 47ms/step - accuracy: 1.0000 - loss: 0.0571[1m6/6[0m [32m━━━━━━━━━━━━━━━━━━━━[0m[37m[0m [1m0s[0m 17ms/step - accuracy: 0.9375 - loss: 0.1342 - val_accuracy: 1.0000 - val_loss: 0.1569
+Saved artifact at '/var/folders/wp/nd4cvf_x4g517596615dpv_h0000gn/T/tmp6cgplnx1'. The following endpoints are available:
+
+* Endpoint 'serve'
+  args_0 (POSITIONAL_ONLY): TensorSpec(shape=(None, 96, 96, 3), dtype=tf.float32, name='rgb_pixels')
+Output Type:
+  TensorSpec(shape=(None, 1), dtype=tf.float32, name=None)
+Captures:
+  4632510928: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4632511888: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4632512848: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4632512464: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4632511696: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4632511504: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4632514768: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4632514960: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4632513808: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4632512080: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4632514000: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4632515728: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4632516688: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4632516304: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4632515536: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4632514576: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4632517648: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4632517456: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4632515920: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4632518224: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4632516880: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4632519376: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4632519568: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4632518800: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4632516112: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4632518416: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4632518032: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4632517840: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4632518992: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4632520528: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4632519952: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4632520144: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4632520336: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4632519184: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4632521488: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4632520912: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4632521104: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4632521296: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4632513424: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4632522448: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4632522832: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4632523024: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4632522064: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4632522640: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4632523600: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4632523984: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4632524176: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4632523216: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4632523792: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4632524752: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4632522256: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4632524368: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4632524560: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4632521680: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4632525712: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4632525136: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4632525328: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4632526096: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4632521872: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4632526672: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4632525520: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4632526288: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4632523408: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4632526480: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4632525904: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4632524944: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4633396816: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4633397008: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4633396240: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4633395664: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4633395472: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4633396624: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4633396432: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4633396048: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4633397968: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4633397392: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4633397584: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4633397776: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4633395280: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4633398928: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4633398352: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4633398544: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4633398736: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4633395856: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4633399888: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4633399312: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4633399504: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4633399696: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4633397200: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4633400848: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4633400272: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4633400464: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4633400656: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4633398160: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4633401808: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4633401232: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4633401424: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4633401616: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4633399120: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4633402768: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4633402192: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4633402384: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4633402576: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4633400080: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4633403728: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4633403152: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4633403344: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4633403536: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4633401040: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4633404688: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4633404112: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4633404304: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4633404496: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4633402000: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4633405648: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4633405072: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4633405264: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4633405456: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4633402960: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4633406608: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4633406032: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4633406224: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4633406416: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4633403920: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4633407568: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4633406992: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4633407184: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4633407376: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4633404880: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4633408528: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4633407952: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4633408144: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4633408336: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4633405840: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4633409488: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4633408720: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  4633410064: TensorSpec(shape=(), dtype=tf.resource, name=None)
+/Users/zicongyu/Desktop/Projects/147-smart-bin/tinyML/.venv/lib/python3.11/site-packages/tensorflow/lite/python/convert.py:863: UserWarning: Statistics for quantized inputs were expected, but not specified; continuing anyway.
+  warnings.warn(
+W0000 00:00:1794361675.114418 13888547 tf_tfl_flatbuffer_helpers.cc:364] Ignored output_format.
+W0000 00:00:1794361675.114446 13888547 tf_tfl_flatbuffer_helpers.cc:367] Ignored drop_control_dependency.
+I0000 00:00:1794361675.154367 13888547 mlir_graph_optimization_pass.cc:437] MLIR V1 optimization pass is not enabled
+fully_quantize: 0, inference_type: 6, input_inference_type: INT8, output_inference_type: INT8
+/Users/zicongyu/Desktop/Projects/147-smart-bin/tinyML/.venv/lib/python3.11/site-packages/tensorflow/lite/python/interpreter.py:457: UserWarning:     Warning: tf.lite.Interpreter is deprecated and is scheduled for deletion in
+    TF 2.20. Please use the LiteRT interpreter from the ai_edge_litert package.
+    See the [migration guide](https://ai.google.dev/edge/litert/migration)
+    for details.
+    
+  warnings.warn(_INTERPRETER_DELETION_WARNING)
+INFO: Created TensorFlow Lite XNNPACK delegate for CPU.
+{
+  "count": 9,
+  "accuracy": 1.0,
+  "confusion_matrix": [
+    [
+      4,
+      0
+    ],
+    [
+      0,
+      5
+    ]
+  ]
+}
+Saved 306,952 byte model to output/epochs25/trash_classifier.tflite

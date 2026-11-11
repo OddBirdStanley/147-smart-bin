@@ -1,0 +1,40 @@
+{
+  "model": "MobileNetV1 ImageNet transfer learning",
+  "alpha": 0.25,
+  "input_size": [
+    96,
+    96
+  ],
+  "input_color_order": "RGB",
+  "resize": "bilinear to 96x96; resize entire frame",
+  "input_dtype": "int8",
+  "input_quantization": {
+    "scale": 1.0,
+    "zero_point": -128
+  },
+  "output_dtype": "int8",
+  "output_quantization": {
+    "scale": 0.00390625,
+    "zero_point": -128
+  },
+  "output_meaning": "probability of trash after dequantization; >= 0.5 means trash",
+  "classes": [
+    "recyclable",
+    "trash"
+  ],
+  "validation": {
+    "count": 9,
+    "accuracy": 1.0,
+    "confusion_matrix": [
+      [
+        4,
+        0
+      ],
+      [
+        0,
+        5
+      ]
+    ]
+  },
+  "model_bytes": 306952
+}
