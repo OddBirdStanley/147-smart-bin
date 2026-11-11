@@ -29,6 +29,9 @@ dl{display:grid;grid-template-columns:max-content 1fr;gap:2px 12px;margin:8px 0 
 dt{color:var(--mut)}dd{margin:0;word-break:break-all}
 .bad{color:var(--bad)}.ok{color:var(--ok)}
 #live{color:var(--mut);margin:4px 0;min-height:1.4em}
+#res{margin:4px 0;min-height:1.4em;overflow-wrap:anywhere}
+#res b{font-size:1.1rem}#res small{color:var(--mut);margin-left:6px}
+button:disabled{opacity:.6;cursor:default}
 </style>
 </head>
 <body>
@@ -39,9 +42,11 @@ dt{color:var(--mut)}dd{margin:0;word-break:break-all}
 <button id="bp" type="button" class="p">Pause</button>
 <label>Label <select id="lb"><option value="bottle">Bottle</option><option value="can">Can</option><option value="other">Other</option></select></label>
 <button id="bs" type="button">Snapshot</button>
+<button id="bc" type="button">Classify</button>
 <button id="br" type="button" aria-label="Rotate view 90 degrees">Rotate 0&deg;</button>
 <button id="bf" type="button">Fullscreen</button>
 </div>
+<div id="res"></div>
 <details class="card" id="pan" open>
 <summary>Status</summary>
 <div id="st" aria-live="off"><p>Loading&hellip;</p></div>
@@ -125,6 +130,53 @@ $("bs").onclick=function(){
   }).catch(function(e){live.textContent="Snapshot failed: "+e.message})
   .then(function(){b.disabled=false});
 };
+/* classify: one POST /api/classify per tap (docs/API.md) */
+var busy=false,cst={off:false,hide:false,title:""};
+function cap(s){return s.charAt(0).toUpperCase()+s.slice(1)}
+/* confidence in the shown label: p for trash, 1-p for recyclable */
+function conf(j){var p=j.trash_probability;
+  if(typeof p!=="number"||p<0||p>1||(j.label!=="trash"&&j.label!=="recyclable"))throw new SyntaxError("bad reply");
+  return Math.round(100*(j.label==="trash"?p:1-p))}
+function fmtRes(j){var f=j.frame||{},t=j.timing_ms||{},d=[];
+  var m=cap(j.label)+" \u00b7 "+conf(j)+" %";
+  if(f.seq!=null)d.push("frame "+f.seq);
+  if(typeof t.total==="number")d.push((t.total/1000).toFixed(2)+" s");
+  return{main:m,detail:d.join(" \u00b7 ")}}
+function errText(e){var n=e&&e.name;
+  if(n==="AbortError")return"timed out";
+  if(n==="TypeError")return"network error";
+  if(n==="SyntaxError")return"bad reply";
+  return String((e&&e.message)||"error").slice(0,80)}
+/* classifier object of /api/status: missing = leave the button alone */
+function cstate(c){
+  if(!c)return{hide:false,off:false,title:""};
+  if(c.enabled===false)return{hide:true,off:true,title:""};
+  if(c.ready===false)return{hide:false,off:true,title:"Classifier unavailable: "+(c.error||"not ready")};
+  return{hide:false,off:false,title:""}}
+function applyC(c){
+  cst=cstate(c);var b=$("bc");
+  b.hidden=cst.hide;b.disabled=busy||cst.off;b.title=cst.title;
+  if(cst.hide)$("res").textContent=""}
+function showRes(m,d,bad){var r=$("res");r.textContent="";
+  var b=document.createElement("b");b.textContent=m;if(bad)b.className="bad";r.appendChild(b);
+  if(d){var s=document.createElement("small");s.textContent=d;r.appendChild(s)}}
+$("bc").onclick=function(){
+  if(busy)return;
+  var b=this,ac=window.AbortController?new AbortController():null,tm=null;
+  busy=true;b.disabled=true;b.textContent="Classifying\u2026";showRes("");
+  if(ac)tm=setTimeout(function(){ac.abort()},20000);
+  fetch("/api/classify",{method:"POST",cache:"no-store",signal:ac&&ac.signal}).then(function(r){
+    if(!r.ok)return r.text().then(function(t){throw new Error((t||"").trim()||"HTTP "+r.status)},function(){throw new Error("HTTP "+r.status)});
+    return r.json()
+  }).then(function(j){
+    var x=fmtRes(j);showRes(x.main,x.detail);
+    live.textContent="Classified: "+x.main+(x.detail?", "+x.detail:"")+"."
+  }).catch(function(e){
+    var m="Classify failed: "+errText(e);showRes(m,"",true);live.textContent=m
+  }).then(function(){
+    clearTimeout(tm);busy=false;b.textContent="Classify";b.disabled=cst.off
+  });
+};
 $("br").onclick=function(){setRot(rot+90)};
 $("bf").onclick=function(){
   var f=document.fullscreenElement||document.webkitFullscreenElement;
@@ -161,7 +213,7 @@ function poll(){
   fetch("/api/status",{cache:"no-store"}).then(function(r){
     if(!r.ok)throw new Error("HTTP "+r.status);return r.json()
   }).then(function(s){
-    render(s);
+    render(s);applyC(s.classifier);
     if(live.textContent.indexOf("Cannot")===0)live.textContent="";
     var c=s.camera||{};
     errMsg=c.error||"";
