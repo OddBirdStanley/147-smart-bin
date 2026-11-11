@@ -13,13 +13,16 @@ INDEX = ROOT / "firmware" / "www" / "index.html"
 FRAMES = ROOT / "firmware" / "testpattern"
 BOUNDARY = "smartbinframe"
 SE_MODES = ("off", "absent", "present")
+CLASSIFIER_MODES = ("on", "off", "error")
+THRESHOLD = 0.5
 
 
 class Bin:
     """Shared state: a producer thread plays the role of the frame broker."""
 
     def __init__(self, fps=10.0, max_clients=2, se="off", camera_error=False,
-                 start_delay=0.0):
+                 start_delay=0.0, classifier="on", classify_delay=0.4,
+                 classify_fail=False):
         self.fps = float(fps)
         self.max_clients = max_clients
         # se: "off" (built without it, the firmware default), "absent"
@@ -32,6 +35,13 @@ class Bin:
         if se not in SE_MODES:
             raise ValueError(f"se must be one of {SE_MODES}")
         self.se = se
+        if classifier not in CLASSIFIER_MODES:
+            raise ValueError(f"classifier must be one of {CLASSIFIER_MODES}")
+        self.classifier = classifier
+        self.classify_delay = float(classify_delay)
+        self.classify_fail = classify_fail
+        self.classify_lock = threading.Lock()  # one classification at a time
+        self.runs = 0
         self.camera_error = camera_error
         # Seconds before the first frame; until then camera.error is
         # "starting", as on the firmware before the camera driver is up.
@@ -94,6 +104,57 @@ class Bin:
                 return self.latest
             return None
 
+    @staticmethod
+    def trash_probability(seq):
+        """Deterministic 0..1 from the frame seq, in steps of 1/256."""
+        return ((seq * 2654435761 & 0xFFFFFFFF) >> 24) / 256
+
+    def classify(self):
+        """Return (code, content_type, body) for one POST /api/classify."""
+        t0 = time.monotonic()
+        if self.classifier == "off":
+            return 404, "text/plain", b"not found"
+        if self.classifier == "error":
+            return 503, "text/plain", b"classifier error"
+        with self.cond:
+            seq0 = self.seq
+        with self.classify_lock:
+            if self.camera_error:
+                return 503, "text/plain", b"camera error"
+            if self.latest is None and self.starting():
+                return 503, "text/plain", b"no frame yet"
+            fr = self.wait_frame(seq0)
+            if fr is None:
+                if self.camera_error:
+                    return 503, "text/plain", b"camera error"
+                return 503, "text/plain", b"no frame yet"
+            time.sleep(self.classify_delay)
+            if self.classify_fail:
+                return 500, "text/plain", b"classify failed"
+            with self.cond:
+                self.runs += 1
+            seq, ts, data = fr
+            p = self.trash_probability(seq)
+            decode, invoke = 8, round(self.classify_delay * 1000)
+            total = max(decode + invoke, int((time.monotonic() - t0) * 1000))
+            d = {"label": "trash" if p >= THRESHOLD else "recyclable",
+                 "trash_probability": p, "threshold": THRESHOLD,
+                 "frame": {"seq": seq, "timestamp_us": ts, "bytes": len(data),
+                           "width": 320, "height": 240},
+                 "timing_ms": {"decode": decode, "invoke": invoke,
+                               "total": total},
+                 "mock": True}
+            return 200, "application/json", json.dumps(d).encode()
+
+    def classifier_status(self):
+        if self.classifier == "off":
+            return {"enabled": False}
+        if self.classifier == "error":
+            return {"enabled": True, "ready": False, "error": "ESP_ERR_NO_MEM",
+                    "model_bytes": 306952, "arena_bytes": 0, "runs": 0}
+        return {"enabled": True, "ready": True, "error": None,
+                "model_bytes": 306952, "arena_bytes": 81920, "runs": self.runs}
+
     def try_acquire(self):
         with self.cond:
             if self.clients >= self.max_clients:
@@ -136,6 +197,7 @@ class Bin:
                        "frame_buf_bytes": 32768, "frame_buf_psram": False},
             "stream": {"clients": clients, "max_clients": self.max_clients},
             "se": {"enabled": False},
+            "classifier": self.classifier_status(),
         }
         if self.se == "absent":
             d["se"] = {"enabled": True, "present": False, "i2c_addr": None,
@@ -166,6 +228,40 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def _drain(self):
+        # Requests carry no body; read any anyway so keep-alive stays in sync.
+        n = int(self.headers.get("Content-Length") or 0)
+        if n:
+            self.rfile.read(n)
+
+    def _405(self, allow):
+        self._send(405, "text/plain", b"method not allowed", [("Allow", allow)])
+
+    def do_POST(self):
+        path = self.path.split("?", 1)[0]
+        try:
+            self._drain()
+            if path == "/api/classify":
+                code, ctype, body = self.bin.classify()
+                self._send(code, ctype, body)
+            else:
+                self._405("GET")
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            self.close_connection = True
+
+    def do_PUT(self):
+        self._other()
+
+    do_DELETE = do_PATCH = do_PUT
+
+    def _other(self):
+        path = self.path.split("?", 1)[0]
+        try:
+            self._drain()
+            self._405("POST" if path == "/api/classify" else "GET")
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            self.close_connection = True
+
     def do_GET(self):
         path = self.path.split("?", 1)[0]
         b = self.bin
@@ -187,6 +283,8 @@ class Handler(BaseHTTPRequestHandler):
                                 ("X-Timestamp-Us", str(fr[1]))])
             elif path == "/stream":
                 self._stream()
+            elif path == "/api/classify":
+                self._405("POST")
             else:
                 self._send(404, "text/plain", b"not found")
         except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
@@ -266,10 +364,19 @@ def main():
     ap.add_argument("--start-delay", type=float, default=0.0,
                     help="seconds before the first frame (camera.error "
                          "\"starting\" until then)")
+    ap.add_argument("--classifier", choices=CLASSIFIER_MODES, default="on",
+                    help="on, off (built without it: status enabled=false, "
+                         "POST 404) or error (ready=false, POST 503)")
+    ap.add_argument("--classify-delay", type=float, default=0.4,
+                    help="seconds a classification takes (0.4)")
+    ap.add_argument("--classify-fail", action="store_true",
+                    help="POST /api/classify answers 500 \"classify failed\"")
     a = ap.parse_args()
     srv = make_server(a.host, a.port, fps=a.fps, max_clients=a.max_clients,
                       se="off" if a.no_se else a.se,
-                      camera_error=a.camera_error, start_delay=a.start_delay)
+                      camera_error=a.camera_error, start_delay=a.start_delay,
+                      classifier=a.classifier, classify_delay=a.classify_delay,
+                      classify_fail=a.classify_fail)
     shown = "127.0.0.1" if a.host in ("0.0.0.0", "") else a.host
     print(f"Mock bin on http://{shown}:{srv.server_address[1]}/")
     print("Note: to open it from a phone on the same WiFi, start with "
