@@ -176,3 +176,22 @@
 #ifndef SMARTBIN_SE_I2C_ADDR
 #define SMARTBIN_SE_I2C_ADDR 0
 #endif
+
+/* ---- Ultrasonic sensor and LED ---- */
+
+#ifndef SMARTBIN_PIN_US_TRIG
+#define SMARTBIN_PIN_US_TRIG 26
+#endif
+
+#ifndef SMARTBIN_PIN_US_ECHO
+#define SMARTBIN_PIN_US_ECHO 27
+#endif
+
+#ifndef SMARTBIN_PIN_LED
+#define SMARTBIN_PIN_LED 25
+#endif
+
+// Item detection threshold in centimeters
+#ifndef SMARTBIN_DETECT_DISTANCE_CM
+#define SMARTBIN_DETECT_DISTANCE_CM 15
+#endif

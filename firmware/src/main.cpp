@@ -13,12 +13,15 @@
 #include <Wire.h>
 #include <esp_heap_caps.h>
 #include <esp_mac.h>
+#include <esp_timer.h>
 
 #include "classifier.h"
 #include "config.h"
 #include "frames.h"
 #include "http.h"
 #include "se.h"
+#include "led.h"
+#include "ultrasonic.h"
 
 /* sizeof includes the NUL. Arduino-ESP32 keeps the hostname in 32 bytes and
  * reads the AP SSID back as a C string from a 32-byte field, so both stop at
@@ -133,6 +136,144 @@ void startMdns()
     Serial.printf("mdns: advertising %s.local, _http._tcp port 80\n", SMARTBIN_HOSTNAME);
 }
 
+/* State machine for detecting an item by ultrasonic sensor and doesn't repeatedly classify the same item */ 
+enum BinState {
+    WAITING_FOR_ITEM,
+    PROCESSING_ITEM,
+    WAITING_FOR_REMOVAL
+};
+
+BinState s_binState = WAITING_FOR_ITEM;
+
+constexpr uint32_t kSensorIntervalMs = 100;
+constexpr uint32_t kLedSettleMs = 300;
+constexpr uint32_t kRemovalIntervalMs = 300;
+
+uint32_t s_lastSensorCheck = 0;
+uint32_t s_stateStart = 0;
+uint32_t s_lastRemovalCheck = 0;
+
+int s_detectionCount = 0;
+
+// Detecting the same item 2 times to prevent false trigger by debouncing technique
+constexpr int kRequiredDetections = 2;
+
+void updateSmartBin()
+{
+    uint32_t now = millis();
+
+    switch (s_binState)
+    {
+        case WAITING_FOR_ITEM:
+        {
+            if (now - s_lastSensorCheck < kSensorIntervalMs) {
+                break;
+            }
+
+            s_lastSensorCheck = now;
+
+            if (ultrasonicItemDetected()) {
+                s_detectionCount++;
+
+                Serial.printf(
+                    "ultrasonic: object detected (%d/%d)\n",
+                    s_detectionCount,
+                    kRequiredDetections
+                );
+            }
+            else {
+                s_detectionCount = 0;
+            }
+
+            if (s_detectionCount >= kRequiredDetections) {
+
+                Serial.println("bin: item detected!");
+
+                ledOn();
+
+                s_stateStart = now;
+                s_detectionCount = 0;
+
+                s_binState = PROCESSING_ITEM;
+            }
+
+            break;
+        }
+
+        // If an item is detected:
+        //    - Turn LED on.
+        //    - Request an image capture.
+        //    - Run classification.
+        case PROCESSING_ITEM:
+        {
+            if (now - s_stateStart < kLedSettleMs) {
+                break;
+            }
+
+            Serial.println("camera: classifying item...");
+
+#if SMARTBIN_CLASSIFIER_ENABLE
+
+            ClassifyResult result = {};
+
+            ClassifyError error = classify(
+                esp_timer_get_time(),
+                result
+            );
+
+            if (error == ClassifyError::None) {
+
+                Serial.printf(
+                    "RESULT: %s (probability: %.2f)\n",
+                    result.trash ? "TRASH" : "RECYCLABLE",
+                    result.trash_probability
+                );
+            }
+            else {
+                Serial.printf(
+                    "classifier: failed with error %d\n",
+                    (int)error
+                );
+            }
+
+#else
+            Serial.println("classifier: disabled");
+#endif
+
+            ledOff();
+
+            Serial.println("bin: processing complete; waiting for removal");
+
+            s_lastRemovalCheck = 0;
+            s_binState = WAITING_FOR_REMOVAL;
+
+            break;
+        }
+
+        // After processing:
+        //    - Turn LED off.
+        //    - Wait until the item is removed.
+        case WAITING_FOR_REMOVAL:
+        {
+            if (now - s_lastRemovalCheck < kRemovalIntervalMs) {
+                break;
+            }
+
+            s_lastRemovalCheck = now;
+
+            if (!ultrasonicItemDetected()) {
+
+                Serial.println("bin: item removed; ready");
+
+                s_binState = WAITING_FOR_ITEM;
+                s_detectionCount = 0;
+            }
+
+            break;
+        }
+    }
+}
+
 } // namespace
 
 void setup()
@@ -141,6 +282,10 @@ void setup()
     Serial.printf("\nsmartbin %s (Arduino-ESP32 on ESP-IDF %s, %s)\n", SMARTBIN_FW_VERSION, esp_get_idf_version(),
                   ESP.getChipModel());
     logHeap("at boot");
+
+    // Initialize LED and Ultrasonic sensor
+    ledInit();
+    ultrasonicStart();
 
     /* Hold the camera's CS high before the SPI pins come alive. */
     pinMode(SMARTBIN_PIN_CAM_CS, OUTPUT);
@@ -185,6 +330,8 @@ void setup()
 
 void loop()
 {
-    httpPoll(1000);
+    updateSmartBin();
+
+    httpPoll(10);
     wifiKeepAlive();
 }
