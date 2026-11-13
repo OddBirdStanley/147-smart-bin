@@ -1145,8 +1145,9 @@ void setup()
     logHeap("after HTTP disabled");
 #endif
 
-    /* Last, so that WiFi, mDNS and HTTP already have their memory; it takes
-     * its own only if enough stays free for the stream viewers. */
+    /* Last, so that WiFi, MQTT's buffers, mDNS and HTTP already have their
+     * memory; it takes its own only if SMARTBIN_CLASSIFIER_HEAP_RESERVE stays
+     * free for the MQTT connection, WiFi and any stream viewers. */
 #if SMARTBIN_CLASSIFIER_ENABLE
     classifierStart();
 #else

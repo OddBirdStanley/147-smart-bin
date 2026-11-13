@@ -194,6 +194,31 @@
 #ifndef SMARTBIN_CLASSIFIER_ENABLE
 #define SMARTBIN_CLASSIFIER_ENABLE 1
 #endif
+/* Bytes of internal heap that must stay free once the classifier has taken
+ * its memory; with less, it frees everything and reports ESP_ERR_NO_MEM.
+ * The reserve is for what still allocates after setup():
+ * - HTTP on: (1 + SMARTBIN_STREAM_MAX_CLIENTS) x 16 KiB, as before: each
+ *   viewer's 4 KiB task and its TCP and WiFi buffers, plus as much again
+ *   for the other requests and MQTT.
+ * - HTTP off: 20 KiB for the MQTT connection, WiFi and the rest. This is an
+ *   estimate from the core's sdkconfig and the library sources, not a
+ *   measurement. The TLS handshake is the peak: about 7 KB for the server's
+ *   flight waiting in WiFi RX buffers (lwIP's 5,760-byte receive window is
+ *   4 full segments of 1,436 bytes, each held in a dynamic RX buffer of about
+ *   1.7 KB), 1,436 bytes for WiFiClient's receive buffer, about 3 KB for
+ *   2 unacknowledged send segments (TCP_OVERSIZE_MSS allocates a whole MSS
+ *   per segment), and about 0.5 KB for the socket. That is about 12 KB.
+ *   Other traffic (ARP, DHCP renewals, DNS, SNTP, mDNS replies) and short
+ *   String and event allocations add about 4 KB. The last 4 KB allow for
+ *   fragmentation. BearSSL's buffers are static and PubSubClient's 512-byte
+ *   buffer is allocated before the classifier, so neither counts here. */
+#ifndef SMARTBIN_CLASSIFIER_HEAP_RESERVE
+#if SMARTBIN_HTTP_ENABLE
+#define SMARTBIN_CLASSIFIER_HEAP_RESERVE ((1 + SMARTBIN_STREAM_MAX_CLIENTS) * 16 * 1024)
+#else
+#define SMARTBIN_CLASSIFIER_HEAP_RESERVE (20 * 1024)
+#endif
+#endif
 
 /* ---- Secure element (ATECC608A) ------------------------------------- */
 
