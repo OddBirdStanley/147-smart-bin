@@ -983,7 +983,7 @@
         "label": "Trash Probability History",
         "order": 1,
         "chartType": "line",
-        "category": "payload",
+        "category": "topic",
         "categoryType": "msg",
         "xAxisLabel": "Timestamp",
         "xAxisProperty": "",
@@ -1129,26 +1129,26 @@
         "suffix": "",
         "segments": [
             {
-                "from": "0",
-                "color": "#5cd65c",
+                "from": "-100",
+                "color": "#ea5353",
                 "text": "",
                 "textType": "label"
             },
             {
-                "from": "4",
+                "from": "-80",
                 "color": "#ffc800",
                 "text": "",
                 "textType": "label"
             },
             {
-                "from": "7",
-                "color": "#ea5353",
+                "from": "-67",
+                "color": "#5cd65c",
                 "text": "",
                 "textType": "label"
             }
         ],
-        "min": 0,
-        "max": "100",
+        "min": -100,
+        "max": "-30",
         "sizeThickness": 16,
         "sizeGap": 4,
         "sizeKeyThickness": 8,
@@ -1238,8 +1238,8 @@
         "type": "function",
         "z": "b386ce1127326d39",
         "name": "Smart Bin Data Processing",
-        "func": "const d = msg.payload;\n\n// Validate incoming telemetry\nif (!d || typeof d !== \"object\") {\n    return null;\n}\n\nconst outputs = [\n    // 1. Distance\n    { payload: Number(d.distance_cm) },\n\n    // 2. Trash probability (%)\n    { payload: Number(d.trash_probability) * 100 },\n\n    // 3. Classification\n    { payload: d.classification || \"Unknown\" },\n\n    // 4. Item detection\n    { payload: d.item_detected ? \"YES\" : \"NO\" },\n\n    // 5. LED\n    { payload: d.led_on ? \"ON\" : \"OFF\" },\n\n    // 6. WiFi RSSI\n    { payload: Number(d.rssi) },\n\n    // 7. Classification history\n    {\n        topic: \"Trash probability\",\n        payload: Number(d.trash_probability) * 100,\n        timestamp: Date.now()\n    }\n];\n\n// Don't add invalid chart values\nif (\n    typeof d.trash_probability !== \"number\" ||\n    !Number.isFinite(d.trash_probability)\n) {\n    outputs[6] = null;\n}\n\nreturn outputs;",
-        "outputs": 7,
+        "func": "// Smart Bin telemetry -> the dashboard widgets: one output per widget, wired in this\n// order; null leaves that widget as it is.\n// The firmware sends \"event\": heartbeat, item_detected, classification_complete,\n// item_removed or manual. Only a classification_complete with a real class is a\n// prediction; a failed one has classification \"unknown\" and \"classify_error\"\n// (NOT_READY, CAMERA_ERROR, NO_FRAME, FAILED or DISABLED, plus \"classify_error_detail\"\n// for NOT_READY). The prediction widgets update on predictions only, so they keep the\n// last one across heartbeats and item_removed. Messages without \"event\" (firmware\n// before 2026-11-13) never update them.\nconst d = msg.payload;\n\n// Validate incoming telemetry\nif (!d || typeof d !== \"object\") {\n    return null;\n}\n\nconst at = new Date().toLocaleTimeString(\"en-US\", { timeZone: \"America/Los_Angeles\" });\nconst prob = Number(d.trash_probability);\nconst classified = d.event === \"classification_complete\";\nconst isPrediction = classified &&\n    typeof d.classification === \"string\" &&\n    d.classification !== \"unknown\" &&\n    Number.isFinite(prob);\n\n// Classification text: the last prediction and when it came, or why the last\n// classification gave none.\nlet classificationText = null;\nif (isPrediction) {\n    classificationText = d.classification + \", at \" + at;\n} else if (classified) {\n    const why = (d.classify_error || \"no class\") +\n        (d.classify_error_detail ? \": \" + d.classify_error_detail : \"\");\n    classificationText = \"no prediction (\" + why + \"), at \" + at;\n}\n\n// distance_cm is -1 when nothing is in range: no reading, not a distance.\nconst dist = Number(d.distance_cm);\nconst hasDistance = Number.isFinite(dist) && dist >= 0;\nconst rssi = Number(d.rssi);\n\nconst outputs = [\n    // 1. Distance gauge: real readings only\n    hasDistance ? { payload: dist } : null,\n\n    // 2. Trash probability (%): predictions only\n    isPrediction ? { payload: prob * 100 } : null,\n\n    // 3. Classification\n    classificationText === null ? null : { payload: classificationText },\n\n    // 4. Item detection\n    { payload: d.item_detected ? \"YES\" : \"NO\" },\n\n    // 5. LED\n    { payload: d.led_on ? \"ON\" : \"OFF\" },\n\n    // 6. WiFi RSSI (dBm, negative)\n    Number.isFinite(rssi) ? { payload: rssi } : null,\n\n    // 7. Classification history: one point per prediction, all in one series\n    //    (the chart's series is msg.topic)\n    isPrediction ? {\n        topic: \"Trash probability\",\n        payload: prob * 100,\n        timestamp: Date.now()\n    } : null,\n\n    // 8. Distance text: the reading, or that there is none\n    { payload: hasDistance ? dist.toFixed(1) + \" cm\" : \"no reading (nothing in range)\" }\n];\n\nreturn outputs;\n",
+        "outputs": 8,
         "timeout": 0,
         "noerr": 0,
         "initialize": "",
@@ -1268,6 +1268,120 @@
             ],
             [
                 "491236cfaca81282"
+            ],
+            [
+                "6232bc827f310a21"
+            ]
+        ]
+    },
+    {
+        "id": "6232bc827f310a21",
+        "type": "ui-text",
+        "z": "b386ce1127326d39",
+        "group": "a5f0c1d2e3b40013",
+        "order": 6,
+        "width": 6,
+        "height": 1,
+        "name": "Distance text",
+        "label": "Distance",
+        "format": "{{msg.payload}}",
+        "layout": "row-spread",
+        "style": false,
+        "font": "",
+        "fontSize": 16,
+        "color": "#717171",
+        "wrapText": false,
+        "className": "",
+        "value": "payload",
+        "valueType": "msg",
+        "x": 870,
+        "y": 120,
+        "wires": []
+    },
+    {
+        "id": "afd0766c961758b1",
+        "type": "inject",
+        "z": "b386ce1127326d39",
+        "name": "Test: fake prediction",
+        "props": [
+            {
+                "p": "payload"
+            },
+            {
+                "p": "topic",
+                "vt": "str"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "iot/T20/telemetry",
+        "payload": "{\"seq\":0,\"distance_cm\":8.5,\"item_detected\":true,\"led_on\":false,\"rssi\":-61,\"uptime_s\":120,\"classification\":\"trash\",\"trash_probability\":0.8828,\"event\":\"classification_complete\"}",
+        "payloadType": "json",
+        "x": 150,
+        "y": 360,
+        "wires": [
+            [
+                "1e8be55c7aca6692"
+            ]
+        ]
+    },
+    {
+        "id": "42cf99017986738c",
+        "type": "inject",
+        "z": "b386ce1127326d39",
+        "name": "Test: failed classification",
+        "props": [
+            {
+                "p": "payload"
+            },
+            {
+                "p": "topic",
+                "vt": "str"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "iot/T20/telemetry",
+        "payload": "{\"seq\":0,\"distance_cm\":8.5,\"item_detected\":true,\"led_on\":false,\"rssi\":-61,\"uptime_s\":120,\"classification\":\"unknown\",\"trash_probability\":0,\"event\":\"classification_complete\",\"classify_error\":\"NOT_READY\",\"classify_error_detail\":\"ESP_ERR_NO_MEM\"}",
+        "payloadType": "json",
+        "x": 150,
+        "y": 400,
+        "wires": [
+            [
+                "1e8be55c7aca6692"
+            ]
+        ]
+    },
+    {
+        "id": "d939149529652e34",
+        "type": "inject",
+        "z": "b386ce1127326d39",
+        "name": "Test: item removed",
+        "props": [
+            {
+                "p": "payload"
+            },
+            {
+                "p": "topic",
+                "vt": "str"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "iot/T20/telemetry",
+        "payload": "{\"seq\":0,\"distance_cm\":-1,\"item_detected\":false,\"led_on\":false,\"rssi\":-61,\"uptime_s\":120,\"classification\":\"unknown\",\"trash_probability\":0,\"event\":\"item_removed\"}",
+        "payloadType": "json",
+        "x": 150,
+        "y": 440,
+        "wires": [
+            [
+                "1e8be55c7aca6692"
             ]
         ]
     },
