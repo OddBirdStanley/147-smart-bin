@@ -1,22 +1,26 @@
 /*
- * main.cpp - boot order, WiFi and mDNS; the rest is in frames, http and se.
+ * main.cpp - boot order, WiFi, mDNS and MQTT over TLS; the rest is in
+ * frames, http, classifier and se.
  *
  * setup(): buses, the optional secure-element probe, the frame buffers (while
- * the heap is still in one piece), WiFi, mDNS, HTTP, then the classifier
- * with what memory is left. loop() answers HTTP requests and keeps the STA
- * link up.
+ * the heap is still in one piece), MQTT credentials, WiFi, mDNS, HTTP (if
+ * SMARTBIN_HTTP_ENABLE), then the classifier with what memory is left.
+ * loop() runs the bin's state machine, keeps the STA link and the MQTT
+ * connection up, and answers HTTP requests when HTTP is on.
  */
 #include <Arduino.h>
 #include <ESPmDNS.h>
 #include <SPI.h>
 #include <WiFi.h>
-#include <WiFiClientSecure.h>
+#include <ArduinoBearSSL.h>
 #include <PubSubClient.h>
 #include <Preferences.h>
 #include <Wire.h>
 #include <esp_heap_caps.h>
 #include <esp_mac.h>
 #include <esp_timer.h>
+#include <string.h>
+#include <time.h>
 
 #include "classifier.h"
 #include "config.h"
@@ -29,6 +33,21 @@
 #include "ultrasonic.h"
 #include "iot_common.h"
 #include "iot_provision.h"
+
+/* With verification on and include/mqtt_ca.h present, the broker's CA is
+ * added to ArduinoBearSSL's built-in roots (firmware/README.md "Cloud (MQTT
+ * over TLS)" says how to make the header). */
+#if SMARTBIN_MQTT_TLS_VERIFY && __has_include("mqtt_ca.h")
+#include <BearSSLTrustAnchors.h> /* the built-in roots: TAs, TAs_NUM */
+#include "mqtt_ca.h"             /* the broker's CA: MQTT_CA_TAs, MQTT_CA_TAs_NUM */
+#define SMARTBIN_MQTT_HAVE_CA 1
+#else
+#define SMARTBIN_MQTT_HAVE_CA 0
+#endif
+
+namespace {
+void logHeap(const char *when); /* defined further down */
+}
 
 /* FOR DEBUGGING OF MEMORY ONLY */
 #include <esp_heap_caps.h>
@@ -78,6 +97,9 @@ constexpr uint16_t MQTT_KEEPALIVE_S = 15;      // broker declares us dead after 
 constexpr uint32_t WIFI_RETRY_MS    = 20000;   // call WiFi.begin() again if still down
 constexpr uint32_t BACKOFF_START_MS = 1000;    // first MQTT retry after 1 s ...
 constexpr uint32_t BACKOFF_MAX_MS   = 30000;   // ... doubling up to 30 s
+constexpr uint32_t TLS_CONNECT_TIMEOUT_MS = 10000; // cap on TLS handshake + CONNACK (TCP has its own 3 s)
+// The clock counts as set from 2026-01-01 00:00 UTC; before SNTP answers it is near 1970.
+constexpr time_t   CLOCK_VALID_FROM = 1767225600;
 
 // TODO 6 (part 1): choose the publish period and JUSTIFY it in this comment (or your README).
 //   Think about: how fast does your published data really change? How many messages per day
@@ -101,8 +123,62 @@ Credentials creds;
 Preferences prefs;
 constexpr const char* NVS_NAMESPACE = "iot-smartbin";   // max 15 characters
 
-WiFiClientSecure net;          // TLS socket
-PubSubClient mqtt(net);        // MQTT client running on top of the TLS socket
+// The plain TCP socket under BearSSL: a WiFiClient with two additions.
+// BearSSLClient runs the TLS handshake by polling read() in a tight loop
+// (BearSSLClient::connectSSL -> br_sslio_flush), with no timeout and no yield.
+//  - While guarded (mqttConnect() guards each attempt), a read that finds no
+//    data sleeps one tick, so lower-priority tasks still get the CPU, and once
+//    the deadline has passed connected() says false: BearSSL then fails with
+//    BR_ERR_IO instead of waiting forever for a broker that went quiet.
+//  - It remembers whether the TCP connect worked, so a failed attempt can be
+//    reported as TCP (DNS, network, port 8883) or as TLS.
+class TcpForTls : public WiFiClient {
+public:
+  using WiFiClient::connect;
+  using WiFiClient::read;
+
+  int connect(const char *host, uint16_t port) override {
+    tcpUp = (WiFiClient::connect(host, port) == 1);
+    return tcpUp ? 1 : 0;
+  }
+  int read(uint8_t *buf, size_t size) override {
+    const int n = WiFiClient::read(buf, size);
+    if (n <= 0 && guarded) vTaskDelay(1);
+    return n;
+  }
+  uint8_t connected() override {
+    if (guarded && (int32_t)(millis() - deadline) >= 0) {
+      timedOut = true;
+      return 0;
+    }
+    return WiFiClient::connected();
+  }
+  void guard(uint32_t ms) {
+    deadline = millis() + ms;
+    guarded = true;
+    timedOut = false;
+    tcpUp = false;
+  }
+  void unguard() { guarded = false; }
+
+  bool tcpUp = false;     // the last connect() reached the broker's port
+  bool timedOut = false;  // the guard ran out during the last attempt
+
+private:
+  bool guarded = false;
+  uint32_t deadline = 0;
+};
+
+// MQTT over TLS, all three static: the TLS buffers and BearSSL's state live
+// inside `tls` (sizeof(BearSSLClient), printed at boot), so they are fixed at
+// link time, already gone from the heap the classifier checks at the end of
+// setup(), and nothing is allocated at connect time. BearSSLClient(Client&)
+// loads ArduinoBearSSL's built-in trust anchors; configureMqtt() decides
+// whether they are used (SMARTBIN_MQTT_TLS_VERIFY).
+TcpForTls tcp;                 // TCP socket
+BearSSLClient tls(tcp);        // TLS on top of it (BearSSL)
+PubSubClient mqtt(tls);        // MQTT client running on top of the TLS socket
+uint32_t mqttAttempts = 0;
 
 const String TOPIC_TELEMETRY = String("iot/") + TEAM_ID + "/telemetry";
 const String TOPIC_STATUS    = String("iot/") + TEAM_ID + "/status";
@@ -218,20 +294,154 @@ void runProvisioning() {
 // Part C: MQTT over TLS
 // ============================================================================================
 
+#if !SMARTBIN_MQTT_TLS_VERIFY
+// ********************************************************************************************
+// * NO BROKER VERIFICATION (SMARTBIN_MQTT_TLS_VERIFY=0, the default; LAB 5 ONLY, LAB 6: CA)   *
+// * The connection is encrypted, but ANY server that answers on the broker's name is         *
+// * accepted: no trust anchor, no expiry date, no host name check. Whoever can spoof DNS or  *
+// * run the Wi-Fi can pose as the broker and read the MQTT username, password and telemetry. *
+// * This is what net.setInsecure() did with WiFiClientSecure before.                          *
+// ********************************************************************************************
+//
+// ArduinoBearSSL has no switch for this: BearSSLClient::setInsecure(SNI::Insecure) turns OFF
+// SNI (the host name in the ClientHello, which cloud brokers route on) and leaves
+// verification ON, so it is not used. Instead this BearSSL X.509 engine accepts any chain and
+// only decodes the server's own (first) certificate with br_x509_decoder, to hand its public
+// key to the handshake. The host name still goes out as SNI.
+namespace {
+struct AcceptAnyX509 {
+  const br_x509_class *vtable;      // first member: BearSSL passes &vtable as the context
+  br_x509_decoder_context decoder;  // the server's certificate
+  uint32_t certs;                   // certificates seen in this chain
+};
+AcceptAnyX509 acceptAny;            // one TLS connection, so one engine
+
+void acceptAnyStartChain(const br_x509_class **, const char *) { acceptAny.certs = 0; }
+void acceptAnyStartCert(const br_x509_class **, uint32_t) {
+  if (acceptAny.certs == 0) br_x509_decoder_init(&acceptAny.decoder, nullptr, nullptr);
+}
+void acceptAnyAppend(const br_x509_class **, const unsigned char *buf, size_t len) {
+  if (acceptAny.certs == 0) br_x509_decoder_push(&acceptAny.decoder, buf, len);
+}
+void acceptAnyEndCert(const br_x509_class **) { acceptAny.certs++; }
+unsigned acceptAnyEndChain(const br_x509_class **) {
+  if (acceptAny.certs == 0) return BR_ERR_X509_EMPTY_CHAIN;
+  return (unsigned)br_x509_decoder_last_error(&acceptAny.decoder);  // 0 once the key is decoded
+}
+const br_x509_pkey *acceptAnyGetPkey(const br_x509_class *const *, unsigned *usages) {
+  if (usages) *usages = BR_KEYTYPE_KEYX | BR_KEYTYPE_SIGN;  // no key-usage check either
+  return br_x509_decoder_get_pkey(&acceptAny.decoder);
+}
+const br_x509_class acceptAnyClass = {
+  sizeof(AcceptAnyX509), acceptAnyStartChain, acceptAnyStartCert, acceptAnyAppend,
+  acceptAnyEndCert,      acceptAnyEndChain,   acceptAnyGetPkey,
+};
+
+// A BearSSLClient profile: the library's default (all cipher suites and algorithms), then the
+// engine above in place of the verifying br_x509_minimal one.
+void acceptAnyProfile(br_ssl_client_context *cc, br_x509_minimal_context *xc,
+                      const br_x509_trust_anchor *tas, size_t numTas) {
+  br_ssl_client_init_full(cc, xc, tas, numTas);
+  acceptAny.vtable = &acceptAnyClass;
+  br_ssl_engine_set_x509(&cc->eng, &acceptAny.vtable);
+}
+} // namespace
+#endif
+
+#if SMARTBIN_MQTT_HAVE_CA
+br_x509_trust_anchor trustAnchors[TAs_NUM + MQTT_CA_TAs_NUM];  // built-in roots + broker CA
+#endif
+
+bool clockValid() { return time(nullptr) >= CLOCK_VALID_FROM; }
+
+// ArduinoBearSSL asks this for the time (seconds since 1970) at each handshake, to check
+// certificate dates. 0 until SNTP has answered; the verifying build does not connect before.
+unsigned long tlsTime() { return clockValid() ? (unsigned long)time(nullptr) : 0; }
+
+// SNTP once Wi-Fi is up, and one log line when the clock is first set.
+void serviceClock() {
+  static bool started = false, logged = false;
+  if (!started) {
+    started = true;
+    configTime(0, 0, SMARTBIN_NTP_SERVER_1, SMARTBIN_NTP_SERVER_2);
+    Serial.printf("time: SNTP started (%s, %s)\n", SMARTBIN_NTP_SERVER_1, SMARTBIN_NTP_SERVER_2);
+  }
+  if (!logged && clockValid()) {
+    logged = true;
+    const time_t now = time(nullptr);
+    struct tm utc;
+    gmtime_r(&now, &utc);
+    char when[24];
+    strftime(when, sizeof(when), "%Y-%m-%dT%H:%M:%SZ", &utc);
+    Serial.printf("time: clock set by SNTP: %s\n", when);
+  }
+}
+
+// BearSSL's last error (bearssl_ssl.h, bearssl_x509.h): name and what it usually means.
+const char *tlsErrorText(int err) {
+  switch (err) {
+    case BR_ERR_OK:                    return "OK";
+    case BR_ERR_TOO_LARGE:             return "TOO_LARGE (a TLS record from the broker is bigger than the input buffer; README: BEAR_SSL_CLIENT_IBUF_SIZE)";
+    case BR_ERR_BAD_FRAGLEN:           return "BAD_FRAGLEN (the broker answered the max_fragment_length request wrongly)";
+    case BR_ERR_IO:                    return "IO (the socket closed, or the attempt timed out)";
+    case BR_ERR_UNSUPPORTED_VERSION:   return "UNSUPPORTED_VERSION (no common TLS version; BearSSL has 1.0-1.2, no 1.3)";
+    case BR_ERR_BAD_CIPHER_SUITE:      return "BAD_CIPHER_SUITE (no common cipher suite)";
+    case BR_ERR_BAD_SIGNATURE:         return "BAD_SIGNATURE (the broker's key exchange signature does not verify)";
+    case BR_ERR_WRONG_KEY_USAGE:       return "WRONG_KEY_USAGE (the certificate's key may not be used this way)";
+    case BR_ERR_X509_EMPTY_CHAIN:      return "X509_EMPTY_CHAIN (the broker sent no certificate)";
+    case BR_ERR_X509_NOT_TRUSTED:      return "X509_NOT_TRUSTED (the chain ends at no trust anchor; README: add the broker's CA)";
+    case BR_ERR_X509_EXPIRED:          return "X509_EXPIRED (a certificate is expired or not yet valid; is the clock right?)";
+    case BR_ERR_X509_TIME_UNKNOWN:     return "X509_TIME_UNKNOWN (no time to check certificate dates)";
+    case BR_ERR_X509_BAD_SERVER_NAME:  return "X509_BAD_SERVER_NAME (the certificate is not for this host name)";
+    case BR_ERR_X509_BAD_SIGNATURE:    return "X509_BAD_SIGNATURE (a certificate's signature does not verify)";
+    case BR_ERR_X509_NOT_CA:           return "X509_NOT_CA (an intermediate is not a CA)";
+    case BR_ERR_X509_WEAK_PUBLIC_KEY:  return "X509_WEAK_PUBLIC_KEY";
+    case BR_ERR_X509_UNSUPPORTED:      return "X509_UNSUPPORTED (an algorithm or key type BearSSL lacks)";
+    case BR_ERR_X509_LIMIT_EXCEEDED:   return "X509_LIMIT_EXCEEDED (a certificate field is over BearSSL's limits)";
+    default: break;
+  }
+  if (err >= BR_ERR_SEND_FATAL_ALERT) return "SEND_FATAL_ALERT (we aborted; alert = code - 512)";
+  if (err >= BR_ERR_RECV_FATAL_ALERT) return "RECV_FATAL_ALERT (the broker aborted; alert = code - 256: 40 handshake_failure, 112 unrecognized_name)";
+  if (err >= BR_ERR_X509_OK)          return "X509 error (bearssl_x509.h)";
+  return "TLS protocol error (bearssl_ssl.h)";
+}
+
+void printTlsError() {
+  const int err = tls.errorCode();
+  if (err != BR_ERR_OK) Serial.printf("TLS: BearSSL error %d %s\n", err, tlsErrorText(err));
+}
+
 void configureMqtt() {
   // TODO 3: set up the TLS socket and the MQTT client.
   //   (a) net.setInsecure();  with a LOUD comment saying what it means (see the handout).
   //   (b) mqtt.setServer(creds.mqttHost.c_str(), MQTT_PORT);
   //       (PubSubClient keeps the POINTER, so creds.mqttHost must not change afterwards.)
   //   (c) mqtt.setKeepAlive(MQTT_KEEPALIVE_S); mqtt.setSocketTimeout(5); mqtt.setBufferSize(512);
-  
-  // This connection is encrypted; however, we NOT YET verify the broker.
-  net.setInsecure(); //LAB 5 ONLY (LAB 6: CA)
+
+#if SMARTBIN_MQTT_TLS_VERIFY
+#if SMARTBIN_MQTT_HAVE_CA
+  memcpy(trustAnchors, TAs, sizeof(TAs));
+  memcpy(trustAnchors + TAs_NUM, MQTT_CA_TAs, sizeof(MQTT_CA_TAs));
+  tls.setTrustAnchors(trustAnchors, TAs_NUM + MQTT_CA_TAs_NUM);
+  Serial.printf("MQTT: TLS verifies the broker: %d built-in roots + %d from mqtt_ca.h\n", TAs_NUM,
+                MQTT_CA_TAs_NUM);
+#else
+  Serial.println("MQTT: TLS verifies the broker against ArduinoBearSSL's built-in roots");
+#endif
+#else
+  // This connection is encrypted; however, we do NOT verify the broker (see the box above).
+  tls.setProfile(acceptAnyProfile); //LAB 5 ONLY (LAB 6: CA)
+  Serial.println("MQTT: *** TLS does NOT verify the broker (SMARTBIN_MQTT_TLS_VERIFY=0) ***");
+#endif
+  ArduinoBearSSL.onGetTime(tlsTime);
+  Serial.printf("MQTT: TLS by BearSSL, %u bytes of static RAM (input buffer %u, output %u)\n",
+                (unsigned)sizeof(tls), (unsigned)BEAR_SSL_CLIENT_IBUF_SIZE,
+                (unsigned)BEAR_SSL_CLIENT_OBUF_SIZE);
+
   mqtt.setServer(creds.mqttHost.c_str(), MQTT_PORT); //8883
   mqtt.setKeepAlive(MQTT_KEEPALIVE_S);               //15 s
   mqtt.setSocketTimeout(5);
   mqtt.setBufferSize(512);
-  
 }
 
 const char* mqttStateText(int s) {
@@ -251,13 +461,14 @@ const char* mqttStateText(int s) {
 }
 
 // One connection attempt. Returns true when connected and "online" was published.
+// Logs for the hardware test: heap before and after, how long the attempt took, the loop
+// task's spare stack after the first handshake (BearSSL runs it on this stack), and on
+// failure whether TCP or TLS failed, with BearSSL's error code.
 bool mqttConnect() {
-  Serial.print("MQTT: connecting to ");
-  Serial.print(creds.mqttHost);
-  Serial.print(":");
-  Serial.print(MQTT_PORT);
-  Serial.print(" as ");
-  Serial.println(clientId);
+  mqttAttempts++;
+  Serial.printf("MQTT: attempt %lu: connecting to %s:%u as %s\n", (unsigned long)mqttAttempts,
+                creds.mqttHost.c_str(), (unsigned)MQTT_PORT, clientId.c_str());
+  logHeap("before MQTT connect");
 
   // TODO 4: connect WITH a Last Will, then announce that we are online.
   //   (a) mqtt.connect(clientId, user, password, willTopic, willQos, willRetain, willMessage)
@@ -265,13 +476,37 @@ bool mqttConnect() {
   //       Use .c_str() for the String values. If it returns false, return false.
   //   (b) publish "online" to TOPIC_STATUS with retained = true, so a dashboard that starts
   //       later still sees the current state. (PubSubClient publishes at QoS 0 only.)
-  if(mqtt.connect(clientId.c_str(), creds.mqttUser.c_str(), creds.mqttPass.c_str(), TOPIC_STATUS.c_str(), 1, true, "offline")) {
+  const uint32_t start = millis();
+  tcp.guard(TLS_CONNECT_TIMEOUT_MS);
+  const bool ok = mqtt.connect(clientId.c_str(), creds.mqttUser.c_str(), creds.mqttPass.c_str(),
+                               TOPIC_STATUS.c_str(), 1, true, "offline");
+  tcp.unguard();
+  const unsigned long ms = millis() - start;
+
+  if (ok) {
     mqtt.publish(TOPIC_STATUS.c_str(), "online", true);
+    Serial.printf("MQTT: connected in %lu ms\n", ms);
+  } else {
+    Serial.printf("MQTT: connect failed after %lu ms: %s\n", ms, mqttStateText(mqtt.state()));
+    if (!tcp.tcpUp) {
+      Serial.println("TLS: not started: the TCP connect failed (DNS name, network, or port 8883 blocked)");
+    } else {
+      if (tcp.timedOut) {
+        Serial.printf("TLS: attempt cut off at the %lu ms limit\n", (unsigned long)TLS_CONNECT_TIMEOUT_MS);
+      }
+      printTlsError();
+    }
+    tcp.stop();  // a failed handshake leaves the TCP socket open
+  }
+  logHeap("after MQTT connect");
 
-    return true;
-  } 
-
-  return false;
+  static bool stackLogged = false;
+  if (ok && !stackLogged) {
+    stackLogged = true;
+    Serial.printf("loop stack: %u of %u bytes never used (after the first TLS handshake)\n",
+                  (unsigned)uxTaskGetStackHighWaterMark(nullptr), (unsigned)getArduinoLoopTaskStackSize());
+  }
+  return ok;
 }
 
 // Called every pass of loop(). Never blocks for long, except inside one connect attempt.
@@ -292,7 +527,28 @@ void maintainWiFi() {
 }
 
 void maintainMqtt() {
-  if (WiFi.status() != WL_CONNECTED || mqtt.connected()) return;
+  static bool wasConnected = false;
+  const bool connected = mqtt.connected();  // notices a dropped link and closes it
+  if (wasConnected && !connected) {
+    Serial.printf("MQTT: connection lost: %s\n", mqttStateText(mqtt.state()));
+    printTlsError();
+  }
+  wasConnected = connected;
+  if (WiFi.status() != WL_CONNECTED) return;
+  serviceClock();
+  if (connected) return;
+
+#if SMARTBIN_MQTT_TLS_VERIFY
+  // Certificate dates cannot be checked before SNTP has set the clock: wait, without blocking.
+  if (!clockValid()) {
+    static bool waitLogged = false;
+    if (!waitLogged) {
+      waitLogged = true;
+      Serial.println("MQTT: waiting for the SNTP time before connecting (certificate dates)");
+    }
+    return;
+  }
+#endif
 
   // TODO 5: reconnect with exponential backoff.
   //   If less than backoffMs has passed since lastMqttTry, return (do NOT block).
@@ -301,22 +557,18 @@ void maintainMqtt() {
   //     failure -> print mqttStateText(mqtt.state()), double backoffMs (max BACKOFF_MAX_MS)
   //                and add a little jitter, e.g. + (millis() % 500), so 40 teams do not all
   //                retry at the same instant after the router reboots.
+  // (mqttConnect() prints the result, the timing, the heap and the TLS error.)
   if ((millis() - lastMqttTry) < backoffMs) {
     return;
   }
+  lastMqttTry = millis();
+  if (mqttConnect()) {
+    backoffMs = BACKOFF_START_MS;
+    reconnects++;
+  }
   else {
-    lastMqttTry = millis();
-    if (mqttConnect()) {
-      Serial.println("MQTT: connected");
-      printMemory("AFTER MQTT CONNECTION"); // for debugging memory only
-
-      backoffMs = BACKOFF_START_MS;
-      reconnects++;
-    }
-    else {
-      Serial.println(mqttStateText(mqtt.state()));
-      backoffMs = min(2 * backoffMs, BACKOFF_MAX_MS) + (millis() % 500);
-    }
+    backoffMs = min(2 * backoffMs, BACKOFF_MAX_MS) + (millis() % 500);
+    Serial.printf("MQTT: next attempt in %lu ms\n", (unsigned long)backoffMs);
   }
 }
 

@@ -59,6 +59,29 @@
 #define SMARTBIN_WIFI_AP_MAX_STA 4
 #endif
 
+/* ---- Cloud (MQTT over TLS, src/main.cpp) ---------------------------- */
+
+/* 0 (default): the TLS connection to the broker is encrypted but the broker
+ * is NOT verified. Any server that answers on the broker's name (a spoofed
+ * DNS answer, a hostile hotspot) can pose as the broker and read the MQTT
+ * username, password and telemetry. Same behaviour as the lab's
+ * setInsecure() before; kept so the first hardware test measures memory
+ * only. 1: the broker's certificate chain must end at a trust anchor
+ * (ArduinoBearSSL's built-in roots, plus include/mqtt_ca.h if it exists),
+ * be in date, and name the broker host; no connection is tried until SNTP
+ * has set the clock. firmware/README.md "Cloud (MQTT over TLS)". */
+#ifndef SMARTBIN_MQTT_TLS_VERIFY
+#define SMARTBIN_MQTT_TLS_VERIFY 0
+#endif
+/* SNTP servers, started once WiFi is up. The clock matters only with
+ * SMARTBIN_MQTT_TLS_VERIFY=1 (certificate dates). */
+#ifndef SMARTBIN_NTP_SERVER_1
+#define SMARTBIN_NTP_SERVER_1 "pool.ntp.org"
+#endif
+#ifndef SMARTBIN_NTP_SERVER_2
+#define SMARTBIN_NTP_SERVER_2 "time.nist.gov"
+#endif
+
 /* ---- Stream ---------------------------------------------------------- */
 
 /* 1 starts the HTTP server (docs/API.md: viewer, /stream, /capture,
