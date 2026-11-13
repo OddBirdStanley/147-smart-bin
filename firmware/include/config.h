@@ -61,6 +61,14 @@
 
 /* ---- Stream ---------------------------------------------------------- */
 
+/* 1 starts the HTTP server (docs/API.md: viewer, /stream, /capture,
+ * /api/status, /api/classify) and answers it from loop(). 0 (default since
+ * 2026-11-13) leaves it off to save heap for the classifier and MQTT; the
+ * code is still compiled. */
+#ifndef SMARTBIN_HTTP_ENABLE
+#define SMARTBIN_HTTP_ENABLE 0
+#endif
+
 /* Concurrent /stream viewers, 1-8. Each one costs a 4 KiB task stack plus up
  * to about 10-15 KB of TCP and WiFi buffers while a frame is in flight (an
  * estimate). Over the cap: 503 with Retry-After: 2. 1 by default since
