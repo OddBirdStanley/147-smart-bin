@@ -19,6 +19,7 @@
 #include <esp_heap_caps.h>
 #include <esp_mac.h>
 #include <esp_timer.h>
+#include <stdarg.h>
 #include <string.h>
 #include <time.h>
 
@@ -196,6 +197,13 @@ bool telemetryLedOn = false;
 
 const char* telemetryClassification = "unknown";
 float telemetryTrashProbability = 0.0f;
+// Why there is no prediction: set by a failed classification, cleared by the next item or its
+// removal (the same lifetime as classification = "unknown"). nullptr = no error; they are sent
+// as "classify_error" (NOT_READY, CAMERA_ERROR, NO_FRAME, FAILED, or DISABLED in a build
+// without the classifier) and, for NOT_READY, "classify_error_detail" (the classifier's own
+// reason, e.g. ESP_ERR_NO_MEM).
+const char* telemetryClassifyError = nullptr;
+const char* telemetryClassifyErrorDetail = nullptr;
 
 /* sizeof includes the NUL. Arduino-ESP32 keeps the hostname in 32 bytes and
  * reads the AP SSID back as a C string from a 32-byte field, so both stop at
@@ -572,19 +580,38 @@ void maintainMqtt() {
   }
 }
 
+// snprintf onto the end of buf; false once the text (with its NUL) no longer fits.
+__attribute__((format(printf, 4, 5)))
+bool appendf(char *buf, size_t size, size_t &used, const char *fmt, ...) {
+  if (used >= size) return false;
+  va_list ap;
+  va_start(ap, fmt);
+  const int n = vsnprintf(buf + used, size - used, fmt, ap);
+  va_end(ap);
+  used = (n < 0) ? size : used + (size_t)n;
+  return used < size;
+}
+
 // Build one JSON message and publish it. Returns true if PubSubClient accepted it.
-bool publishTelemetry() {
+// event: "heartbeat", "item_detected", "classification_complete", "item_removed" or "manual".
+bool publishTelemetry(const char *event) {
   if (!mqtt.connected()) return false;
 
   // TODO 6 (part 2): format the JSON payload into buf with snprintf, e.g.
   //   {"seq":42,"temp_c":23.41,"press_hpa":1012.60,"pot_pct":37,"rssi":-61,"uptime_s":420}
   //   (temp and press are already strings; use readPotPercent(), WiFi.RSSI(), millis()/1000,
   //    and ++seqNo). Then publish it to TOPIC_TELEMETRY, NOT retained, and return the result.
-  char buf[256];
+  // The longest message is 277 bytes (seq, uptime, distance and RSSI at their widest,
+  // "classification_complete", NOT_READY with ESP_ERR_INVALID_VERSION); PubSubClient's
+  // 512-byte buffer must also hold the topic and a 7-byte header: 301 bytes in all. A message
+  // that does not fit buf is logged and not sent.
+  char buf[384];
+  size_t used = 0;
 
-  snprintf(
+  appendf(
       buf,
       sizeof(buf),
+      used,
       "{"
       "\"seq\":%lu,"
       "\"distance_cm\":%.2f,"
@@ -593,8 +620,8 @@ bool publishTelemetry() {
       "\"classification\":\"%s\","
       "\"trash_probability\":%.4f,"
       "\"rssi\":%d,"
-      "\"uptime_s\":%lu"
-      "}",
+      "\"uptime_s\":%lu,"
+      "\"event\":\"%s\"",
       (unsigned long)++seqNo,
       telemetryDistanceCm,
       telemetryItemDetected ? "true" : "false",
@@ -602,8 +629,20 @@ bool publishTelemetry() {
       telemetryClassification,
       telemetryTrashProbability,
       WiFi.RSSI(),
-      (unsigned long)(millis() / 1000)
+      (unsigned long)(millis() / 1000),
+      event
   );
+  if (telemetryClassifyError != nullptr) {
+    appendf(buf, sizeof(buf), used, ",\"classify_error\":\"%s\"", telemetryClassifyError);
+  }
+  if (telemetryClassifyErrorDetail != nullptr) {
+    appendf(buf, sizeof(buf), used, ",\"classify_error_detail\":\"%s\"", telemetryClassifyErrorDetail);
+  }
+  if (!appendf(buf, sizeof(buf), used, "}")) {
+    Serial.printf("MQTT: %s telemetry is %u bytes, over the %u-byte buffer; not sent\n", event,
+                  (unsigned)used, (unsigned)sizeof(buf));
+    return false;
+  }
 
   if (mqtt.publish(TOPIC_TELEMETRY.c_str(), buf, false)) {
     Serial.printf("PUB %s %s\n",TOPIC_TELEMETRY.c_str(), buf);
@@ -622,7 +661,7 @@ void publishEvent(const char* eventName)
         return;
     }
 
-    if (publishTelemetry()) {
+    if (publishTelemetry(eventName)) {
         pubOk++;
         Serial.printf("MQTT event published: %s\n", eventName);
     }
@@ -666,7 +705,7 @@ void handleCommand(String line) {
   if (line == "STATUS") { printStatus(); return; }
   if (line == "PUB") {
     if (!mqtt.connected()) { Serial.println("ERR not connected to the broker"); return; }
-    if (publishTelemetry()) pubOk++; else pubFail++;
+    if (publishTelemetry("manual")) pubOk++; else pubFail++;
     return;
   }
   if (line == "FORGET") { goOfflineCleanly(); forgetCredentials(); Serial.println("Rebooting..."); ESP.restart(); return; }
@@ -902,6 +941,9 @@ void updateSmartBin()
                 telemetryTrashProbability =
                     result.trash_probability;
 
+                telemetryClassifyError = nullptr;
+                telemetryClassifyErrorDetail = nullptr;
+
                 Serial.printf(
                     "RESULT: %s (probability: %.4f)\n",
                     telemetryClassification,
@@ -911,6 +953,7 @@ void updateSmartBin()
             else {
                 telemetryClassification = "unknown";
                 telemetryTrashProbability = 0.0f;
+                telemetryClassifyErrorDetail = nullptr;
 
                 switch (error) {
                     case ClassifyError::None:
@@ -918,24 +961,30 @@ void updateSmartBin()
 
                     case ClassifyError::NotReady:
                         Serial.println("classifier: NOT READY - initialization failed");
+                        telemetryClassifyError = "NOT_READY";
+                        telemetryClassifyErrorDetail = classifierStatus().error;
                         break;
 
                     case ClassifyError::CameraError:
                         Serial.println("classifier: CAMERA ERROR");
+                        telemetryClassifyError = "CAMERA_ERROR";
                         break;
 
                     case ClassifyError::NoFrame:
                         Serial.println("classifier: NO FRESH FRAME");
+                        telemetryClassifyError = "NO_FRAME";
                         break;
 
                     case ClassifyError::Failed:
                         Serial.println("classifier: PROCESSING FAILED");
+                        telemetryClassifyError = "FAILED";
                         break;
                 }
             }
 
 #else
             Serial.println("classifier: disabled");
+            telemetryClassifyError = "DISABLED";
 #endif
 
             ledOff();
@@ -977,6 +1026,8 @@ void updateSmartBin()
 
                 telemetryClassification = "unknown";
                 telemetryTrashProbability = 0.0f;
+                telemetryClassifyError = nullptr;
+                telemetryClassifyErrorDetail = nullptr;
 
                 s_binState = WAITING_FOR_ITEM;
                 s_detectionCount = 0;
@@ -1136,7 +1187,7 @@ void loop()
         lastPub = millis();
 
         if (mqtt.connected()) {
-            if (publishTelemetry()) {
+            if (publishTelemetry("heartbeat")) {
                 pubOk++;
             }
             else {
