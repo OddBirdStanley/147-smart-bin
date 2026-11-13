@@ -159,13 +159,18 @@
 #define SMARTBIN_JPEG_QUALITY 12
 #endif
 /* Bytes per JPEG frame buffer, a multiple of 4. Two are allocated at boot,
- * before WiFi; a frame that does not fit is dropped (camera.dropped). At
- * 320x240 and quality 12 the 57 frames saved from the owner's camera
- * (tinyML/dataset) are 3.4-8.0 KB, so 16 KiB leaves twice the largest; the
- * other sizes are estimates (esp32-camera sizes a JPEG buffer at
+ * before WiFi; a frame that does not fit is dropped (camera.dropped) and
+ * logged as "camera: FRAME TOO BIG". At 320x240 and quality 12 the 57
+ * frames saved from the owner's camera (tinyML/dataset) are 3.4-8.0 KB.
+ * With HTTP off only the classifier reads frames, and 12 KiB leaves 1.5
+ * times the largest, which gives the classifier 8 KiB more heap. With HTTP
+ * on, 16 KiB leaves twice the largest, because a viewer sees every dropped
+ * frame. The other sizes are estimates (esp32-camera sizes a JPEG buffer at
  * width x height / 5). */
 #ifndef SMARTBIN_FRAME_BUF_SIZE
-#if SMARTBIN_FRAME_WIDTH <= 320
+#if SMARTBIN_FRAME_WIDTH <= 320 && !SMARTBIN_HTTP_ENABLE
+#define SMARTBIN_FRAME_BUF_SIZE 12288
+#elif SMARTBIN_FRAME_WIDTH <= 320
 #define SMARTBIN_FRAME_BUF_SIZE 16384
 #elif SMARTBIN_FRAME_WIDTH <= 640
 #define SMARTBIN_FRAME_BUF_SIZE 49152

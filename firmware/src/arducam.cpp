@@ -339,8 +339,15 @@ esp_err_t cameraCapture(uint8_t *buf, size_t cap, size_t *len)
     }
     if (eoi == kNone) {
         if (fifo > cap) {
-            Serial.printf("camera: frame dropped: FIFO holds %u bytes, buffer is %u\n",
-                          (unsigned)fifo, (unsigned)cap);
+            /* The first oversize frame and then one in 50: a scene that keeps
+             * overflowing retries every 100 ms (frames.cpp) and would flood
+             * the console. camera.dropped counts every one. */
+            static uint32_t s_oversize;
+            if (s_oversize++ % 50 == 0) {
+                Serial.printf("camera: FRAME TOO BIG, dropped: FIFO holds %u bytes, buffer is %u "
+                              "(%u so far; raise SMARTBIN_FRAME_BUF_SIZE)\n",
+                              (unsigned)fifo, (unsigned)cap, (unsigned)s_oversize);
+            }
             return ESP_ERR_INVALID_SIZE;
         }
         Serial.printf("camera: no JPEG end (FF D9) in a %u-byte FIFO\n", (unsigned)fifo);

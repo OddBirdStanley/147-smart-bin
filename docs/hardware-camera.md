@@ -86,10 +86,12 @@ The camera is picked by the PlatformIO env: `camera` (the Mini, default) or
 - `SMARTBIN_FRAME_WIDTH`: 320 (default), 640, 800 or 1600; the height is
   3/4 of it. Any other value fails the build.
 - `SMARTBIN_JPEG_QUALITY`: the OV2640 QS register, 0–63, 12 by default.
-- `SMARTBIN_FRAME_BUF_SIZE`: by default 16 KiB at 320x240, 48 KiB at
-  640x480 and 64 KiB at the larger sizes. Two buffers are allocated, in
-  internal RAM on the owner's board (no PSRAM). Frames bigger than this
-  are dropped. See *RAM* in `firmware/README.md`.
+- `SMARTBIN_FRAME_BUF_SIZE`: by default, at 320x240, 12 KiB with the HTTP
+  server off (`SMARTBIN_HTTP_ENABLE=0`, the default) and 16 KiB with it on;
+  48 KiB at 640x480 and 64 KiB at the larger sizes. Two buffers are
+  allocated, in internal RAM on the owner's board (no PSRAM). Frames bigger
+  than this are dropped and logged as `FRAME TOO BIG`. See *RAM* in
+  `firmware/README.md`.
 - `SMARTBIN_CAPTURE_TIMEOUT_MS`: 2000 by default (an estimate with
   headroom).
 - The pins, the SPI clock and the I2C clock in the table above.
@@ -186,7 +188,7 @@ missing GPIO 22/23, the C3's single SPI host) are in git history at tag
 | `no ArduChip on SPI: test register wrote 0x55, read 0xff` (Mini) | CS, SCK, MOSI or MISO wiring, or no power |
 | `no answer from the OV2640 at I2C 0x30` | SDA/SCL swapped or missing, no pull-ups |
 | `I2C 0x30 answered with chip ID ..., not an OV2640` | another device at 0x30, or a different sensor |
-| `frame dropped: FIFO holds N bytes, buffer is M` | raise the frame buffer size, or lower the frame size or quality |
+| `FRAME TOO BIG, dropped: FIFO holds N bytes, buffer is M (K so far; ...)` | raise the frame buffer size, or lower the frame size or quality. Logged for the first oversize frame and then one in 50; `camera.dropped` counts them all |
 | `no JPEG start (FF D8)` / `no JPEG end (FF D9)` | sensor setup or timing; see the Mini list above |
 | `capture not done after 2000 ms` | sensor not streaming, or the timeout is too short for the size |
 
