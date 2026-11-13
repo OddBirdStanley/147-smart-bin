@@ -68,11 +68,14 @@ namespace {
  * turns into "not ready" on the next boot. */
 constexpr size_t kTempArenaBytes = 73728;
 constexpr size_t kPersistentArenaBytes = 30 * 1024;
+//constexpr size_t kTempArenaBytes = 70 * 1024; // for debugging memory only, above number was not enough when integrating mqtt connection to cloud.
+//constexpr size_t kPersistentArenaBytes = 25 * 1024; // for debugging memory only, above number was not enough when integrating mqtt connection to cloud.
 
 /* Heap that must stay free once the classifier has its memory: per stream
  * viewer a 4 KiB task plus about 10-15 KB of TCP and WiFi buffers, and as
  * much again for the other requests. An estimate, not a measurement. */
 constexpr size_t kHeapReserve = (1 + SMARTBIN_STREAM_MAX_CLIENTS) * 16 * 1024;
+//constexpr size_t kHeapReserve = 16 * 1024; // for debugging memory only, above was not enough when integrating mqtt connection to cloud.
 
 /* "No fresh frame" after one capture timeout plus a little for publishing. */
 constexpr uint32_t kFreshFrameTimeoutMs = SMARTBIN_CAPTURE_TIMEOUT_MS + 500;
@@ -192,8 +195,20 @@ bool start()
         return fail("ESP_FAIL", "cannot register the ops");
     }
 
+    Serial.printf("Before tensor allocation: free=%u largest=%u\n",
+        (unsigned)heap_caps_get_free_size(kCaps),
+        (unsigned)heap_caps_get_largest_free_block(kCaps)); // for debugging memory only
+
     s_temp = (uint8_t *)heap_caps_aligned_alloc(16, kTempArenaBytes, kCaps);
+
+    Serial.printf("Temp arena: %s\n",
+        s_temp ? "OK" : "FAILED"); // for debugging memory only
+
     s_persistent = (uint8_t *)heap_caps_aligned_alloc(16, kPersistentArenaBytes, kCaps);
+
+    Serial.printf("Persistent arena: %s\n",
+        s_persistent ? "OK" : "FAILED"); // for debugging memory only
+
     if (s_temp == nullptr || s_persistent == nullptr) {
         return fail("ESP_ERR_NO_MEM", "cannot allocate the tensor arena");
     }
@@ -222,6 +237,21 @@ bool start()
     if (s_work == nullptr) {
         return fail("ESP_ERR_NO_MEM", "cannot allocate the resize rows");
     }
+
+    /* for debugging memory only */
+    Serial.println("\n=== HEAP AFTER ALL CLASSIFIER ALLOCATIONS ===");
+
+    Serial.printf("Free: %u\n",
+        (unsigned)heap_caps_get_free_size(kCaps));
+
+    Serial.printf("Largest: %u\n",
+        (unsigned)heap_caps_get_largest_free_block(kCaps));
+
+    Serial.printf("Reserve required: %u\n",
+        (unsigned)kHeapReserve);
+
+    Serial.println("============================================");
+
     if (heap_caps_get_free_size(kCaps) < kHeapReserve) {
         char why[96];
         snprintf(why, sizeof(why), "it would leave less than the %u bytes kept for %d stream viewers",
@@ -247,6 +277,29 @@ void classifierStart()
     }
     s_starting = kStartingMagic;
     const int64_t t0 = esp_timer_get_time();
+
+    /* for debugging memory only */
+    Serial.println("\n===== CLASSIFIER STARTUP DIAGNOSTICS =====");
+
+    Serial.printf("Model size: %u bytes\n",
+        (unsigned)s_status.model_bytes);
+
+    Serial.printf("Free internal heap: %u bytes\n",
+        (unsigned)heap_caps_get_free_size(
+            MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
+
+    Serial.printf("Largest free block: %u bytes\n",
+        (unsigned)heap_caps_get_largest_free_block(
+            MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
+
+    Serial.printf("Temporary arena required: %u bytes\n",
+        (unsigned)kTempArenaBytes);
+
+    Serial.printf("Persistent arena required: %u bytes\n",
+        (unsigned)kPersistentArenaBytes);
+
+    Serial.println("==========================================");
+
     s_status.ready = start();
     s_starting = 0;
     if (!s_status.ready) {
