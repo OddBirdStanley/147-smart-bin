@@ -3,11 +3,15 @@
 Firmware for the smart bin's ESP32. It streams the camera as MJPEG over WiFi,
 serves the viewer page itself, and classifies what is in front of the camera
 as trash or recyclable on request. The HTTP API is in
-[`../docs/API.md`](../docs/API.md).
+[`../docs/API.md`](../docs/API.md). Telemetry goes to a cloud MQTT broker
+over TLS (*Cloud (MQTT over TLS)*); since 2026-11-13 the HTTP server is off
+by default (`SMARTBIN_HTTP_ENABLE`).
 
-**Status (2026-11-11): builds, never run on hardware.** All four envs build
-with no warnings from our files, and the host tests pass. Nothing has run on
-an ESP32, a phone or a real network yet; see *Not verified yet* at the end.
+**Status (2026-11-13): builds; MQTT over BearSSL has not run on hardware.**
+All four envs build with no warnings from our files, and the host tests
+pass. The owner's board has booted earlier builds (*Classifier* →
+*Memory*); this one has not run on an ESP32, a phone or a real network
+yet; see *Not verified yet* at the end.
 The ESP-IDF version this replaces is at tag `esp-idf-final`.
 
 ## Toolchain
@@ -15,13 +19,17 @@ The ESP-IDF version this replaces is at tag `esp-idf-final`.
 PlatformIO Core with `platform = espressif32@6.9.0`, which brings the
 Arduino-ESP32 core 2.0.17 on ESP-IDF 4.4.7 and the xtensa-esp32 8.4.0
 toolchain. Board `esp32dev` (classic ESP32, 4 MB flash, no PSRAM). Besides
-the core's own libraries (SPI, Wire, WiFi, ESPmDNS) there is one registry
-library: **ESP_TF 2.1.1** (TensorFlow Lite Micro with ESP-NN) for the
-classifier, pinned in `platformio.ini` `lib_deps`. PlatformIO downloads it
-on the first build of an env that uses it; after that, builds need no
-network. The owner allowed it on 2026-11-11, an exception to PLAN D10's "no
-registry libraries". It needs C++17, so the whole build uses `-std=gnu++17`
-instead of the core's gnu++11.
+the core's own libraries (SPI, Wire, WiFi, ESPmDNS, Preferences) there are
+three registry libraries, pinned in `platformio.ini` `lib_deps`:
+**ESP_TF 2.1.1** (TensorFlow Lite Micro with ESP-NN) for the classifier,
+**PubSubClient 2.8** (MQTT) and **ArduinoBearSSL 1.8.0** (TLS). ArduinoBearSSL's
+own dependencies (Arduino_SecureElement 1.0.1, ArduinoECCX08 1.4.1,
+Arduino_SE05X 0.0.2) are pinned too but never compiled (`lib_ignore`; on
+this board ArduinoBearSSL uses none of their code). PlatformIO downloads
+them on the first build of an env that uses them; after that, builds need
+no network. The owner allowed registry libraries on 2026-11-11, an
+exception to PLAN D10. ESP_TF needs C++17, so the whole build uses
+`-std=gnu++17` instead of the core's gnu++11.
 
 ## Build, flash, monitor
 
@@ -34,9 +42,10 @@ pio run -d firmware -t upload          # build and flash the default env
 pio device monitor -b 115200           # serial log (Ctrl+C quits)
 ```
 
-Add `-e <env>` to `upload` to flash another env. Near its end the boot log
-prints the address to open, for example `ready: http://smartbin.local/ or
-http://192.168.1.50/`. On Windows, see *Windows* below.
+Add `-e <env>` to `upload` to flash another env. With
+`SMARTBIN_HTTP_ENABLE=1`, near its end the boot log prints the address to
+open, for example `ready: http://smartbin.local/ or http://192.168.1.50/`.
+On Windows, see *Windows* below.
 
 ## Envs
 
@@ -91,8 +100,10 @@ build_flags = -DSMARTBIN_FRAME_WIDTH=640 -DSMARTBIN_STREAM_MAX_CLIENTS=3
 The main ones: frame width (320, 640, 800, 1600) and JPEG quality, frame
 buffer size, stream viewer cap (2) and send timeout (5 s), the WiFi
 settings above, pins and bus clocks, `SMARTBIN_SE_ENABLE` /
-`SMARTBIN_SE_I2C_ADDR`, and `SMARTBIN_CLASSIFIER_ENABLE` (1 by default; with
-0, also empty `lib_deps`, as `camera-noml` does). Bad values fail the build with a message naming the
+`SMARTBIN_SE_I2C_ADDR`, `SMARTBIN_CLASSIFIER_ENABLE` (1 by default; with
+0, also drop ESP_TF from `lib_deps`, as `camera-noml` does),
+`SMARTBIN_HTTP_ENABLE` (0 by default) and `SMARTBIN_MQTT_TLS_VERIFY` (0 by
+default; see *Cloud (MQTT over TLS)*). Bad values fail the build with a message naming the
 option: hostname, SSID and password lengths, an unknown width, a quality
 outside 0–63, a buffer size that is not a multiple of 4, viewers outside
 1–8, an SE address outside 0x08–0x77, and an I2C clock above 100 kHz with
@@ -126,7 +137,7 @@ the classifier.
   before WiFi starts. A viewer holds a reference while it sends a frame and
   the task never overwrites a held buffer, so a slow viewer pauses capture
   for at most its send timeout.
-- **HTTP** (`src/http.cpp`): plain lwIP sockets on port 80. `loop()`
+- **HTTP** (`src/http.cpp`, only with `SMARTBIN_HTTP_ENABLE=1`): plain lwIP sockets on port 80. `loop()`
   accepts each connection and answers `/`, `/capture`, `/api/status` and
   `POST /api/classify` itself; any other method gets `405`. `/stream` gets a task per viewer, up to the cap, so an open stream
   never blocks the other endpoints. Arduino's `WebServer` serves one client
@@ -139,6 +150,8 @@ the classifier.
   `POST /api/classify` body is built the same way.
 - **Classifier** (`src/classifier.cpp`, `src/bilinear.cpp`, `model/`): see
   *Classifier* below.
+- **MQTT** (`src/main.cpp`): telemetry to the cloud broker over TLS, from
+  `loop()`; see *Cloud (MQTT over TLS)*.
 - **Secure element** (`src/se.cpp`, `src/se_proto.c`, env `camera-se`):
   wakes the chip, finds its address and reads Info and the config zone;
   nothing else. See [`../docs/security.md`](../docs/security.md).
@@ -355,6 +368,158 @@ classify: frame <seq> (<bytes> bytes): JPEG decode failed (<reason>)
   `xtensa-esp32-elf-nm .pio/build/camera/firmware.elf | grep ' work\$'`.
   The address must end in 0, 4, 8 or c.
 
+## Cloud (MQTT over TLS)
+
+`src/main.cpp` publishes the bin's telemetry to the cloud broker (EMQX
+Cloud, port 8883) with PubSubClient; Node-RED (`nodered/flows.json`)
+subscribes. The Wi-Fi and MQTT credentials are typed over Serial
+(`PROVISION`) and kept in NVS.
+
+**TLS library: ArduinoBearSSL 1.8.0** (since 2026-11-13; PLAN D12):
+`PubSubClient` → `BearSSLClient` → a plain `WiFiClient`, all three static
+globals. It replaced the core's `WiFiClientSecure` (mbedTLS) to cut RAM. The
+core's prebuilt mbedTLS has `CONFIG_MBEDTLS_SSL_MAX_CONTENT_LEN=16384` with
+no asymmetric or dynamic buffers, so a connection holds two ~16.5 KB heap
+buffers (~33 KB) for its lifetime, plus what the handshake allocates, all
+taken in `loop()` after the classifier has its 115,848 bytes. BearSSL
+allocates nothing: its buffers (8,005 B in, 597 B out) and its state are
+inside the `BearSSLClient` object, 15,176 bytes in `.bss` (`nm -S`), plus
+1,120 bytes for the no-verify engine below. The `camera` build's static RAM
+went from 52,236 to 68,948 bytes (+16,712). That memory is gone from the heap
+before `setup()` runs, so the classifier's heap check already counts it,
+and a connect then needs only lwIP's socket (the heap change on the board
+is not measured yet).
+
+**`SMARTBIN_MQTT_TLS_VERIFY`** (`include/config.h`):
+
+- **0, the default: the broker is NOT verified.** The link is encrypted,
+  but any server that answers on the broker's name is accepted, so whoever
+  can spoof DNS or run the Wi-Fi can read the MQTT username, password and
+  telemetry. This is what `setInsecure()` did before, kept so the first
+  hardware test measures memory only. ArduinoBearSSL has no switch for it
+  (its `setInsecure(SNI::Insecure)` turns off SNI and leaves verification
+  on), so `main.cpp` has a small BearSSL X.509 engine that accepts any chain
+  and only decodes the server's key with `br_x509_decoder`. The boot log
+  says so in a starred line.
+- **1**: the chain must end at a trust anchor, be in date and name the
+  broker host. The anchors are ArduinoBearSSL's 13 built-in roots
+  (`BearSSLTrustAnchors.h`, by subject CN: Amazon Root CA 1, Baltimore
+  CyberTrust Root, COMODO RSA Certification Authority, DigiCert Global Root
+  CA, DigiCert Global Root G2, DigiCert High Assurance EV Root CA, Entrust
+  Root Certification Authority, GeoTrust Primary Certification Authority -
+  G3, GlobalSign Root CA, Go Daddy Root Certificate Authority - G2, ISRG
+  Root X1, Microsoft RSA Root Certificate Authority 2017, VeriSign Class 3
+  Public Primary Certification Authority - G5) plus `include/mqtt_ca.h` if
+  that file exists.
+  Which root the broker uses is not checked here. To add it:
+  1. Get the broker's CA certificate as PEM (EMQX Cloud's console offers
+     the CA file for its TLS endpoint), or see where the chain ends with
+     `openssl s_client -connect <host>:8883 -servername <host> -showcerts`.
+     If it ends at one of the 13 above, there is nothing to add.
+  2. Convert it with BearSSL's `brssl` tool (bearssl.org source; `make`
+     builds `build/brssl`): `brssl ta broker-ca.pem > firmware/include/mqtt_ca.h`
+  3. Rename its symbols so they do not clash with the built-in table:
+     `sed -i 's/\bTA/MQTT_CA_TA/g' firmware/include/mqtt_ca.h` (gives
+     `MQTT_CA_TAs` and `MQTT_CA_TAs_NUM`, which `main.cpp` expects).
+  4. Build with `-DSMARTBIN_MQTT_TLS_VERIFY=1`. The boot log says
+     `MQTT: TLS verifies the broker: 13 built-in roots + 1 from mqtt_ca.h`.
+     The file holds only a public certificate, so it can be committed.
+
+**Time.** SNTP (`configTime`, `SMARTBIN_NTP_SERVER_1`/`_2`) starts once
+Wi-Fi is up, and `ArduinoBearSSL.onGetTime` reads the clock, returning 0
+until it is past 2026-01-01. With verification on, no connect is tried
+until then (`MQTT: waiting for the SNTP time ...`, once); certificate dates
+cannot be checked without it.
+
+**Buffer sizes.** `BEAR_SSL_CLIENT_IBUF_SIZE` (default 8,005) and
+`BEAR_SSL_CLIENT_OBUF_SIZE` (597) are `#ifndef`-guarded in
+`BearSSLClient.h`. If the broker sends records larger than about 8 KB (the
+log says `TOO_LARGE`), raise the input buffer to the TLS maximum, 16384 + 325:
+
+```ini
+[env:camera]
+build_flags = ${env.build_flags} -DBEAR_SSL_CLIENT_IBUF_SIZE=16709
+```
+
+That costs 8,704 more bytes of static RAM. Set it in `build_flags`, never
+in `build_src_flags` or `config.h`: the library and `main.cpp` must agree
+on the size of the object, and a mismatch corrupts memory without an error.
+BearSSL also asks the broker for small records by itself:
+`br_ssl_engine_set_buffers_bidi()` (`bearssl/ssl_engine.c`) takes the
+largest power of two from 512 to 16384 (8192 excluded) that fits both
+buffers, and the ClientHello code (`bearssl/ssl_hs_client.c`, compiled from
+BearSSL's `ssl_hs_client.t0`) sends the RFC 6066 max_fragment_length
+extension whenever that is under 16384. With the 597-byte output buffer it
+is 512 bytes, whatever the input buffer. Checked on 2026-11-13 by building
+the library's BearSSL sources on the host and dumping the ClientHello: code
+1 (512 bytes) with the defaults and with a 16,709-byte input buffer; no
+extension only when both buffers allow 16 KB. A broker that honours it
+sends records of at most 512 bytes; one that ignores it may send up to
+16 KB, and a record that does not fit fails with `TOO_LARGE`. Which kind
+EMQX Cloud is, is not known.
+
+**Other choices.**
+
+- Each attempt (TLS handshake and CONNACK) is capped at 10 s, and the
+  handshake yields while it waits for the broker: BearSSL polls the socket
+  with no timeout and no yield of its own, so the TCP socket class under it
+  (`TcpForTls`) adds both. The TCP connect has the core's own 3 s timeout.
+- `ARDUINO_BEARSSL_DISABLE_TLS_CLOSE` (`platformio.ini`): `stop()` closes
+  the socket without waiting, untimed, for the broker's `close_notify`.
+- SNI is always sent (cloud brokers route on it).
+- BearSSL is TLS 1.0–1.2; it has no TLS 1.3.
+- Entropy: ArduinoBearSSL seeds BearSSL from `random()`, which is the
+  ESP32's hardware RNG (`esp_random()`) while Wi-Fi is on.
+- The handshake runs on the `loop()` task's 8 KiB stack. From GCC's
+  `-fstack-usage` frames summed along the deepest call chain found (an
+  ECDHE_RSA signature check; `br_rsa_i15_public` alone takes 2,288 bytes),
+  it should need about 4.3 KB, leaving about 3.5 KB (estimate; the log
+  prints the real figure). If the board instead panics with
+  `Stack canary watchpoint triggered (loopTask)`, add
+  `SET_LOOP_TASK_STACK_SIZE(12 * 1024);` at file scope in `main.cpp` (a
+  core macro; the extra stack comes out of the heap).
+
+**First hardware run.** Build and flash `camera` (`pio run -d firmware -t
+upload`, then `pio device monitor -b 115200`) and look for:
+
+```text
+MQTT: *** TLS does NOT verify the broker (SMARTBIN_MQTT_TLS_VERIFY=0) ***
+MQTT: TLS by BearSSL, 15176 bytes of static RAM (input buffer 8005, output 597)
+heap after HTTP disabled: <free> bytes free, largest block <n>, lowest so far <n> (internal RAM)
+=== HEAP AFTER ALL CLASSIFIER ALLOCATIONS ===   (then Free / Largest / Reserve required)
+classifier: ready in ... | classifier: not ready: ESP_ERR_NO_MEM: ...
+time: SNTP started (pool.ntp.org, time.nist.gov)
+MQTT: attempt 1: connecting to <host>:8883 as smartbin-<id>
+heap before MQTT connect: <free> bytes free, largest block <n>, lowest so far <n> (internal RAM)
+MQTT: connected in <ms> ms
+heap after MQTT connect: ...
+loop stack: <n> of 8192 bytes never used (after the first TLS handshake)
+```
+
+- **Memory**: the drop from `heap before MQTT connect` to `heap after MQTT
+  connect`, and `lowest so far`, against the ~33 KB plus handshake that
+  mbedTLS took. A small drop is the point of this change.
+- **The classifier**: the 16,712 bytes now come out of the heap before its
+  check. By the arithmetic in *Classifier* → *Memory* (about 36 KB left
+  after it, before this change) it may now fall under its 32 KiB reserve
+  and report `not ready: ESP_ERR_NO_MEM` while MQTT works (estimate). The
+  reserve is sized for stream viewers, which are off with HTTP off;
+  lowering it for that case is a classifier change for a later decision.
+- **On failure**: `MQTT: connect failed after <ms> ms: <PubSubClient
+  state>`, then one of
+  - `TLS: not started: the TCP connect failed ...`: DNS, network or port;
+  - `TLS: BearSSL error 6 TOO_LARGE ...`: a record bigger than the input
+    buffer; raise it (above);
+  - `TLS: BearSSL error 62 X509_NOT_TRUSTED ...` (verification on): add
+    the broker's CA; `54 X509_EXPIRED`: check the clock; `56
+    X509_BAD_SERVER_NAME`: the host name;
+  - `TLS: BearSSL error 256+n RECV_FATAL_ALERT`: the broker aborted with
+    TLS alert n (40 handshake_failure, 112 unrecognized_name);
+  - `TLS: attempt cut off at the 10000 ms limit` with `31 IO`: the broker
+    went quiet mid-handshake.
+- A dropped connection logs `MQTT: connection lost: <state>` and BearSSL's
+  error if it has one.
+
 ## Flash
 
 Partition table: the core's **`min_spiffs.csv`**: two OTA app slots of
@@ -470,6 +635,10 @@ differs:
 - The classifier on the board: whether its memory fits, the decode and
   invoke times, the loop stack, and its answers on real frames (see
   *Classifier*, "Not measured").
+- MQTT over BearSSL: the handshake with EMQX Cloud, the heap and stack
+  figures, the handshake time, whether the broker honours
+  max_fragment_length, `SMARTBIN_MQTT_TLS_VERIFY=1` against the real
+  broker, and SNTP on the venue's network (see *Cloud (MQTT over TLS)*).
 - `pio run -t upload` and `pio device monitor` themselves.
 - Anything on Windows (build, upload, monitor, host tests), and the host
   tests on macOS.

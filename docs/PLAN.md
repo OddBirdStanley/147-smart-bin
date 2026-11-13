@@ -45,6 +45,7 @@ credentials are set, the bin opens its own access point (AP).
 | D9 | Hardware as answered on 2026-11-04: classic ESP32 with no PSRAM, Arducam Mini 2MP Plus, the DevKitC default pins, 3.3 V. The ATECC608A is not installed, so the secure element is off by default and its code is left out of the build. The Mega driver is removed (it is in git history at a178ea9). | The owner's answers to Q1–Q4. |
 | D10 | PlatformIO + Arduino-ESP32 2.0.17 (`platform = espressif32@6.9.0`, ESP-IDF 4.4.7 underneath), board `esp32dev`, no registry libraries. Replaces D1 (2026-11-07). The ESP-IDF tree is at tag `esp-idf-final`. **Amended 2026-11-11 (owner): prefer an existing library over building it in-house; a registry library is allowed when pinned to an exact version in `lib_deps` (the first build of an env then downloads it once). The whole build is now `-std=gnu++17` (ESP_TF needs it).** | The owner asked for a simpler firmware. With one known board and camera, the IDF's flexibility (Kconfig, component vtables, managed components) cost more than it gave. Cost: the core's prebuilt IDF 4.4 has no secure-element TLS (`docs/security.md` §3, §8), so the TLS phase needs its own route. |
 | D11 | On-board classification on request (2026-11-11, the owner's request): `POST /api/classify` classifies the first frame captured after the request with the collaborator's MobileNetV1 0.25 int8 model (`tinyML/`, the 25-epoch export, copied to `firmware/model/` with its sha256). TFLM + ESP-NN come from ESP_TF 2.1.1; the JPEG is decoded by the core's `esp_jpg_decode()` straight into a TF-exact bilinear resize, with no full-frame RGB buffer. Memory (115,848 bytes, host-measured) is taken once after WiFi and only if 48 KiB stays free; otherwise the classifier reports not ready and the rest runs as before. `SMARTBIN_CLASSIFIER_ENABLE` (default 1); env `camera-noml` builds without it. | The owner asked for it, with a viewer button. One shot on request keeps the camera stream and RAM budget intact; no PSRAM rules out a full-frame decode. |
+| D12 | MQTT over TLS (the collaborator's EMQX Cloud telemetry, PubSubClient) uses ArduinoBearSSL 1.8.0's `BearSSLClient` over a plain `WiFiClient`, all static, instead of the core's `WiFiClientSecure` (2026-11-13). Its buffers (8,005 B in, 597 B out) and state are one 15,176-byte object in `.bss`. Broker verification stays off by default as before (`SMARTBIN_MQTT_TLS_VERIFY=0`, a small accept-any X.509 engine, SNI kept); 1 verifies against the library's roots plus `include/mqtt_ca.h`, after SNTP. The HTTP server is back behind `SMARTBIN_HTTP_ENABLE` (default 0, as 32ff4e5 left it). | The core's prebuilt mbedTLS keeps two ~16.5 KB heap buffers per connection, allocated in `loop()` after the classifier's 115,848 bytes, and the board ran out of memory. BearSSL allocates nothing and its memory is counted before the classifier's heap check. Cost: TLS 1.2 at most, and records over ~8 KB fail unless the input buffer is raised (+8.7 KB) or the broker honours the 512-byte max_fragment_length BearSSL asks for. Heap gain on the board not measured yet. |
 
 ## Frozen contracts
 
@@ -133,3 +134,17 @@ the build check runs after that merge.
     48 KiB reserve), decode and invoke time, TJpgDec vs libjpeg pixel drift. ESP_TF's
     author has tested only the ESP32-S3 on core 3.x. Nothing has run on the board,
     in a browser or on a phone.
+- 2026-11-13: branch `mqtt-bearssl`: MQTT's TLS moves from the core's mbedTLS
+  to ArduinoBearSSL (D12), to cut RAM. HTTP is back behind
+  `SMARTBIN_HTTP_ENABLE` (off by default), and `camera-noml` builds again (it
+  had lost PubSubClient).
+  - Builds: `camera` static RAM 68,948 bytes (master 52,236; +16,712, the TLS
+    state moved off the heap), app 1,342,425 bytes (master 1,358,421).
+    Measured at the TLS commit; final figures for all four envs are in
+    `firmware/README.md` *Envs*.
+  - Checked on the host: BearSSL's ClientHello asks for 512-byte records
+    (max_fragment_length) with these buffers, and keeps SNI.
+  - Not measured: the heap and stack on the board, the handshake time, and
+    whether the classifier still clears its 32 KiB reserve now that the TLS
+    memory is taken before its check (by arithmetic it may not). Nothing of
+    this has run on hardware.
