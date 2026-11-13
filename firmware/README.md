@@ -51,19 +51,20 @@ On Windows, see *Windows* below.
 
 | Env | What | RAM (static) | Flash (app) |
 |---|---|---|---|
-| `camera` (default) | Arducam Mini 2MP Plus, classifier on, secure element off | 68,956 B | 1,342,993 B |
-| `testpattern` | No camera: ten embedded 320x240 JPEGs at about 10 fps, to check WiFi, the viewer and a phone on a bare board | 68,956 B | 1,403,325 B |
-| `camera-se` | `camera` plus the read-only ATECC608A probe | 68,988 B | 1,345,749 B |
-| `camera-noml` | `camera` without the classifier: no TFLM, no model, 115,848 bytes more heap; `/api/classify` answers 404 | 65,304 B | 942,757 B |
+| `camera` (default) | Arducam Mini 2MP Plus, classifier on, secure element off | 68,964 B | 1,343,233 B |
+| `testpattern` | No camera: ten embedded 320x240 JPEGs at about 10 fps, to check WiFi, the viewer and a phone on a bare board | 68,956 B | 1,403,437 B |
+| `camera-se` | `camera` plus the read-only ATECC608A probe | 68,996 B | 1,345,981 B |
+| `camera-noml` | `camera` without the classifier: no TFLM, no model, 115,848 bytes more heap; `/api/classify` answers 404 | 65,304 B | 942,889 B |
 
 Measured on 2026-11-13 from `pio run` output (branch `mqtt-bearssl`). RAM is
 static `.data` + `.bss` out of 327,680 bytes; the heap figures come only
 from the boot log (see *RAM*). Flash is the app image out of a
-1,966,080-byte OTA slot (48–71 %). The classifier adds 3,652 bytes of static
-RAM and 400,236 bytes of flash (`camera` against `camera-noml`); 306,952 of
-those are the model. MQTT over BearSSL adds 16,720 bytes of static RAM to
-`camera` against master's mbedTLS build (52,236 B, 1,358,421 B), whose TLS
-memory was heap instead (*Cloud (MQTT over TLS)*).
+1,966,080-byte OTA slot (48–71 %). The classifier adds 3,660 bytes of static
+RAM and 400,344 bytes of flash (`camera` against `camera-noml`); 306,952 of
+those are the model. This branch adds 16,728 bytes of static RAM to
+`camera` against master's mbedTLS build (52,236 B, 1,358,421 B), 15,176 of
+them the BearSSL object whose TLS memory was heap before (*Cloud (MQTT over
+TLS)*).
 
 ## WiFi credentials
 
@@ -75,12 +76,20 @@ $EDITOR firmware/include/secrets.h
 `config.h` includes `secrets.h` only if it exists, so the firmware builds
 without it and then runs its own access point only.
 
-- With a STA SSID set, the bin joins that network, waiting up to
-  `SMARTBIN_WIFI_STA_TIMEOUT_S` (15 s). With a password it accepts only WPA2
-  or newer (the core's default minimum).
-- If that fails, or no SSID is set, it starts its own access point
+- The hotspot's SSID and password now come from NVS, typed over Serial
+  with `PROVISION` (*Cloud (MQTT over TLS)*); `SMARTBIN_WIFI_STA_SSID` in
+  `secrets.h` is only what `/api/status` shows. With them stored, the bin
+  joins in STA mode only, waiting up to `SMARTBIN_WIFI_STA_TIMEOUT_S` (15 s).
+  With a password it accepts only WPA2 or newer (the core's default
+  minimum). Until 2026-11-13 the join used AP+STA, which also started the
+  driver's own soft AP: an open `ESP_XXXXXX` network unless an AP
+  configuration was stored in NVS (from the core's sources; not seen on the
+  board).
+- If that fails, or none are stored, it starts its own access point
   `smartbin-XXXX` (XXXX from the AP MAC) until the next reboot; the viewer is
-  then at `http://192.168.4.1/`.
+  then at `http://192.168.4.1/` (HTTP on). It runs AP+STA, so it keeps
+  retrying the hotspot every 10 s. Each retry scans all channels, and once
+  it joins, the access point moves to the hotspot's channel (one radio).
 - An empty AP password gives an **open** AP, and the log shows a large
   warning. 1–7 characters fail the build.
 - Once joined, a dropped STA link is retried: the core's own auto-reconnect,
@@ -101,10 +110,12 @@ build_flags = -DSMARTBIN_FRAME_WIDTH=640 -DSMARTBIN_STREAM_MAX_CLIENTS=3
 ```
 
 The main ones: frame width (320, 640, 800, 1600) and JPEG quality, frame
-buffer size, stream viewer cap (2) and send timeout (5 s), the WiFi
+buffer size, stream viewer cap (1) and send timeout (5 s), the WiFi
 settings above, pins and bus clocks, `SMARTBIN_SE_ENABLE` /
 `SMARTBIN_SE_I2C_ADDR`, `SMARTBIN_CLASSIFIER_ENABLE` (1 by default; with
 0, also drop ESP_TF from `lib_deps`, as `camera-noml` does),
+`SMARTBIN_CLASSIFIER_HEAP_RESERVE` (20 KiB with HTTP off, 16 KiB per
+viewer plus 16 KiB with it on; see *Classifier* → *Memory*),
 `SMARTBIN_HTTP_ENABLE` (0 by default) and `SMARTBIN_MQTT_TLS_VERIFY` (0 by
 default; see *Cloud (MQTT over TLS)*). Bad values fail the build with a message naming the
 option: hostname, SSID and password lengths, an unknown width, a quality
@@ -135,9 +146,10 @@ the classifier.
 - **Capture** (`src/frames.cpp`): one task is the only caller of the camera
   (`src/arducam.cpp`, or `src/testpattern.cpp` in that env). Init is retried
   every 5 s; 5 failed captures in a row put the camera in the error state
-  and re-initialise it, except for frames that do not fit the buffer. Two
-  buffers of `SMARTBIN_FRAME_BUF_SIZE` (16 KiB at 320x240) are allocated
-  before WiFi starts. A viewer holds a reference while it sends a frame and
+  and re-initialise it, except for frames that do not fit the buffer
+  (`camera: FRAME TOO BIG`). Two buffers of `SMARTBIN_FRAME_BUF_SIZE` (at
+  320x240, 12 KiB with HTTP off and 16 KiB with it on) are allocated before
+  WiFi starts. A viewer holds a reference while it sends a frame and
   the task never overwrites a held buffer, so a slow viewer pauses capture
   for at most its send timeout.
 - **HTTP** (`src/http.cpp`, only with `SMARTBIN_HTTP_ENABLE=1`): plain lwIP sockets on port 80. `loop()`
@@ -252,25 +264,33 @@ on the board:
 | Tensor arena, persistent part | 30,720 | 29,792 used on the host; pointers are half the size on the ESP32, so it should need less there (estimate) |
 | Resize rows and tables | 11,400 | `bilinearWorkBytes(96, 96)` |
 | **Heap taken at boot** | **115,848** | |
-| Static RAM | +3,652 | 3,100 of it the JPEG decoder's work area inside esp32-camera |
+| Static RAM | +3,660 | 3,100 of it the JPEG decoder's work area inside esp32-camera |
 
 TFLM's `arena_used_bytes` was 103,520 on the host. The board reports its own
 value in the boot log and in `/api/status`.
 
 How the memory is allocated, and why:
 
-- **Once, at the end of `setup()`**, after WiFi, mDNS and HTTP have taken
-  theirs, so what remains is known. Taking it earlier, or as a static
+- **Once, at the end of `setup()`**, after WiFi, MQTT's buffers, mDNS and
+  HTTP have taken theirs, so what remains is known. Taking it earlier, or as a static
   array, would take it from WiFi instead, which fails harder, and a static
   array can never be given back.
 - **In separate blocks** (73,728, 30,720 and 11,400 bytes) instead of one
   of 104 KB or more. The classic ESP32's heap is split into regions, and its
   largest free block is often under 100 KB (estimate).
-- **Only if enough stays free afterwards**: at least
-  (1 + `SMARTBIN_STREAM_MAX_CLIENTS`) × 16 KiB, which is 32 KiB with the
-  default one viewer (48 KiB with two). That covers each viewer's 4 KiB task and its TCP and
-  WiFi buffers, plus as much again for the other requests. 16 KiB per viewer
-  is an estimate; see *RAM*.
+- **Only if enough stays free afterwards**:
+  `SMARTBIN_CLASSIFIER_HEAP_RESERVE`, for what still allocates once
+  `setup()` is done. With HTTP off (the default) it is 20 KiB: about 12 KB
+  for the MQTT connection at the TLS handshake (the server's flight in WiFi
+  RX buffers under lwIP's 5,760-byte window, WiFiClient's 1,436-byte buffer,
+  two send segments of a whole MSS each, the socket), about 4 KB for other
+  traffic and short allocations, and 4 KB for fragmentation. With HTTP on
+  it is (1 + `SMARTBIN_STREAM_MAX_CLIENTS`) × 16 KiB, 32 KiB with the
+  default one viewer: each viewer's 4 KiB task and its TCP and WiFi
+  buffers, plus as much again for the rest. Both are estimates from the
+  core's sdkconfig and the library sources (`include/config.h` has the
+  breakdown); the board's `lowest so far` after the first MQTT connect
+  shows how much was really used.
 - Otherwise it frees everything, logs why with the heap figures, and
   reports `"ready": false, "error": "ESP_ERR_NO_MEM"`. `/api/classify` then
   answers `503 classifier error`, and the rest of the bin works as before.
@@ -280,21 +300,20 @@ How the memory is allocated, and why:
 2 × 32 KiB frame buffers and two viewers) had 119,736 bytes free after HTTP
 start, largest block 110,580, and the classifier failed with
 `ESP_ERR_NO_MEM`: it needs 115,848 bytes plus the reserve. So the defaults
-changed: frame buffers 2 × 16 KiB (the camera's frames are 3.4–8.0 KB) and
-one viewer. By that log, about 152 KB should then be free after HTTP start,
-leaving about 36 KB after the classifier against the 32 KiB reserve
-(arithmetic, not measured; STA and AP mode may differ). If the boot log
-still says `not ready: ESP_ERR_NO_MEM`:
+changed: frame buffers 2 × 16 KiB and one viewer (master b38ade6). Then
+BearSSL's static TLS memory (16,728 bytes more static RAM on this branch)
+ate most of what that gained, so with HTTP off the buffers are now
+2 × 12 KiB, the reserve 20 KiB, and the join no longer starts a soft AP.
+The budget for these defaults, the lines that confirm it and what to try
+if it still fails are under *Cloud (MQTT over TLS)* → *First hardware
+run*: about 26 KB should stay free after the classifier against the
+20 KiB reserve (arithmetic, not measured).
 
-1. Smaller frame buffers still: `SMARTBIN_FRAME_BUF_SIZE=12288`, if
-   `camera.last_frame_bytes` stays well under it and `camera.dropped` does
-   not climb.
-2. Trim the persistent arena to the `used` figure of a boot where the
-   classifier was ready, plus a margin (it was sized from a 64-bit host).
-3. `camera-noml`.
-
-Two viewers need about 12 KB more than the new defaults leave; the
-persistent arena trim may give that, once a ready boot has measured it.
+With HTTP on, the same arithmetic leaves about 17 KB after the classifier
+(16 KiB buffers, and 1,560 bytes more static RAM for the HTTP code) against
+a 32 KiB reserve for one viewer, so the classifier will most likely report
+`ESP_ERR_NO_MEM` there; the stream and the classifier together need the
+levers listed there, or PSRAM (estimate).
 
 After a model swap, measure the arena again. If the non-persistent part is
 too small, `AllocateTensors` fails, and TFLM's message gives the bytes
@@ -527,8 +546,12 @@ upload`, then `pio device monitor -b 115200`) and look for:
 ```text
 MQTT: *** TLS does NOT verify the broker (SMARTBIN_MQTT_TLS_VERIFY=0) ***
 MQTT: TLS by BearSSL, 15176 bytes of static RAM (input buffer 8005, output 597)
+frames: 2 buffers of 12288 bytes in internal RAM
+heap after WiFi start: <free> bytes free, largest block <n>, lowest so far <n> (internal RAM)
 heap after HTTP disabled: <free> bytes free, largest block <n>, lowest so far <n> (internal RAM)
+Largest free block: <n> bytes     (in CLASSIFIER STARTUP DIAGNOSTICS)
 === HEAP AFTER ALL CLASSIFIER ALLOCATIONS ===   (then Free / Largest / Reserve required)
+Reserve required: 20480 (SMARTBIN_CLASSIFIER_HEAP_RESERVE, MQTT and WiFi)
 classifier: ready in ... | classifier: not ready: ESP_ERR_NO_MEM: ...
 time: SNTP started (pool.ntp.org, time.nist.gov)
 MQTT: attempt 1: connecting to <host>:8883 as smartbin-<id>
@@ -541,12 +564,52 @@ loop stack: <n> of 8192 bytes never used (after the first TLS handshake)
 - **Memory**: the drop from `heap before MQTT connect` to `heap after MQTT
   connect`, and `lowest so far`, against the ~33 KB plus handshake that
   mbedTLS took. A small drop is the point of this change.
-- **The classifier**: the 16,712 bytes now come out of the heap before its
-  check. By the arithmetic in *Classifier* → *Memory* (about 36 KB left
-  after it, before this change) it may now fall under its 32 KiB reserve
-  and report `not ready: ESP_ERR_NO_MEM` while MQTT works (estimate). The
-  reserve is sized for stream viewers, which are off with HTTP off;
-  lowering it for that case is a classifier change for a later decision.
+- **The classifier's budget** (`camera`, HTTP off; arithmetic from the
+  2026-11-11 boot, not measured). That boot had 119,736 bytes free after
+  HTTP start with 2 × 32 KiB frame buffers, STA only, no MQTT and 51,084
+  bytes of static RAM:
+
+  | Step | Bytes |
+  |---|---|
+  | Free after HTTP start, 2026-11-11 | 119,736 |
+  | Frame buffers 2 × 32 KiB → 2 × 12 KiB | +40,960 |
+  | Static RAM 51,084 → 68,964 (MQTT, BearSSL) | −17,880 |
+  | PubSubClient's buffer | −512 |
+  | **Free before the classifier** (`heap after HTTP disabled`) | **≈ 142,300** |
+  | The classifier's three blocks | −115,848 |
+  | **Free after it** (`Free:` under `HEAP AFTER ALL CLASSIFIER ALLOCATIONS`) | **≈ 26,450** |
+  | Reserve with HTTP off | 20,480 |
+  | **Margin** | **≈ 6,000** |
+
+  Smaller items (the credential Strings, heap block headers, the HTTP
+  listen socket no longer opened) are a few hundred bytes either way
+  (estimate). The soft AP that the AP+STA join used to start would have
+  come out of this margin too; its cost was never measured (a few KB,
+  estimate), and the 2026-11-11 boot ran STA only.
+- **The largest block**: the 73,728-byte temporary arena needs one block.
+  The heap region after static RAM runs from 0x3FFBDB5C + static RAM (the
+  core's linker script reserves Bluetooth's memory below it) to 0x3FFE0000,
+  so with 68,964 bytes static it is about 71 KB in all, too small. The
+  arena has to come from the region at the top of DRAM (about 111 KB),
+  where 2026-11-11's largest block of 110,580 must have been. The board's
+  `Largest free block` must be at least 73,728 (estimate from the linker
+  script and ESP-IDF's memory layout).
+- **After MQTT connects**: `lowest so far` in `heap after MQTT connect`,
+  subtracted from the classifier's `Free:`, is what the handshake really
+  took out of the 20 KiB reserve.
+- **If it still says `not ready: ESP_ERR_NO_MEM`**, in this order:
+  1. Trim the persistent arena (30,720 bytes, sized on a 64-bit host).
+     Build once with `-DSMARTBIN_CLASSIFIER_HEAP_RESERVE=4096`, so the
+     classifier starts and prints `arena 104448 bytes, <used> used`. Then
+     set `kPersistentArenaBytes` in `src/classifier.cpp` to <used> − 73,728
+     plus about 1 KiB, and drop the override.
+  2. Smaller frame buffers: `-DSMARTBIN_FRAME_BUF_SIZE=10240` gives 4 KiB
+     more. The largest saved frame is 8.0 KB, so watch for `camera: FRAME
+     TOO BIG`.
+  3. mDNS off: with HTTP off nothing connects to the bin, and `MDNS.begin`
+     takes a 4 KiB task plus its records and sockets, about 5 KB
+     (estimate). This is a code change in `setup()`, not made yet.
+  4. `camera-noml`, which leaves out the classifier.
 - **On failure**: `MQTT: connect failed after <ms> ms: <PubSubClient
   state>`, then one of
   - `TLS: not started: the TCP connect failed ...`: DNS, network or port;
@@ -578,7 +641,7 @@ app to `app0`.
 
 ## RAM
 
-Measured: 68,956 bytes of static data (`camera`; 65,304 in `camera-noml`),
+Measured: 68,964 bytes of static data (`camera`; 65,304 in `camera-noml`),
 15,176 of them the `BearSSLClient` object (MQTT's TLS, *Cloud (MQTT over
 TLS)*). Everything else here is an estimate until the board runs. The boot log prints the internal heap
 (free, largest free block, lowest so far) at boot, after the frame buffers,
@@ -588,7 +651,8 @@ is on, and the capture task and each stream task log how much of their
 stack was never used.
 
 What takes the heap: the core's 8 KiB `loop()` task (before `setup()`),
-then the two frame buffers (2 × 16 KiB by default), a 4 KiB capture task,
+then the two frame buffers (2 × 12 KiB by default, 2 × 16 KiB with HTTP
+on), a 4 KiB capture task,
 WiFi, lwIP and mDNS, PubSubClient's 512-byte buffer, and per viewer a 4 KiB task plus TCP and WiFi buffers
 while a frame is in flight (about 10–15 KB, an estimate from lwIP's
 5,760-byte `TCP_SND_BUF`). Last in `setup()`, the classifier takes
@@ -670,7 +734,13 @@ differs:
 ## Not verified yet
 
 - Boot on the board, and the heap and stack figures the log prints.
-- WiFi: STA join, AP fallback, the 10 s reconnect, on real networks.
+- WiFi: STA join, AP fallback, the 10 s reconnect, on real networks; that
+  the AP+STA join really started an open soft AP and that STA mode does
+  not, and the heap that saves.
+- The classifier's budget with HTTP off (about 26 KB free after it, the
+  20 KiB reserve and how much of it the TLS handshake uses) and the largest
+  free block; see *First hardware run*.
+- 12 KiB frame buffers against real scenes (`camera: FRAME TOO BIG`).
 - mDNS on real networks and phones.
 - Camera capture: the ArduChip and OV2640 over the Arduino SPI and Wire
   drivers, the SPI clock, frame sizes and rate.

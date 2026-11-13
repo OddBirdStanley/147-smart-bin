@@ -148,3 +148,13 @@ the build check runs after that merge.
     whether the classifier still clears its 32 KiB reserve now that the TLS
     memory is taken before its check (by arithmetic it may not). Nothing of
     this has run on hardware.
+  - Then, to make the classifier fit with HTTP off: its heap reserve is a
+    knob, `SMARTBIN_CLASSIFIER_HEAP_RESERVE`, 20 KiB with HTTP off (an
+    estimate for the MQTT connection and WiFi) and unchanged with HTTP on;
+    frame buffers are 12 KiB with HTTP off; and the hotspot join is STA
+    only, since AP+STA also started the driver's own soft AP (an open
+    `ESP_XXXXXX` network by default). By arithmetic from the 2026-11-11
+    boot, about 26 KB stays free after the classifier against the 20 KiB
+    reserve; with HTTP on it still does not fit. `firmware/README.md`
+    *First hardware run* has the budget and the next levers. Not run on
+    the board.
