@@ -71,11 +71,9 @@ constexpr size_t kPersistentArenaBytes = 30 * 1024;
 //constexpr size_t kTempArenaBytes = 70 * 1024; // for debugging memory only, above number was not enough when integrating mqtt connection to cloud.
 //constexpr size_t kPersistentArenaBytes = 25 * 1024; // for debugging memory only, above number was not enough when integrating mqtt connection to cloud.
 
-/* Heap that must stay free once the classifier has its memory: per stream
- * viewer a 4 KiB task plus about 10-15 KB of TCP and WiFi buffers, and as
- * much again for the other requests. An estimate, not a measurement. */
+/* No HTTP stream viewers. Keep a smaller safety margin for
+ * WiFi, MQTT, camera capture and other runtime allocations. */
 constexpr size_t kHeapReserve = (1 + SMARTBIN_STREAM_MAX_CLIENTS) * 16 * 1024;
-//constexpr size_t kHeapReserve = 16 * 1024; // for debugging memory only, above was not enough when integrating mqtt connection to cloud.
 
 /* "No fresh frame" after one capture timeout plus a little for publishing. */
 constexpr uint32_t kFreshFrameTimeoutMs = SMARTBIN_CAPTURE_TIMEOUT_MS + 500;
@@ -254,8 +252,14 @@ bool start()
 
     if (heap_caps_get_free_size(kCaps) < kHeapReserve) {
         char why[96];
-        snprintf(why, sizeof(why), "it would leave less than the %u bytes kept for %d stream viewers",
-                 (unsigned)kHeapReserve, SMARTBIN_STREAM_MAX_CLIENTS);
+
+        snprintf(
+            why,
+            sizeof(why),
+            "free heap would be below the %u-byte runtime safety reserve",
+            (unsigned)kHeapReserve
+        );
+
         return fail("ESP_ERR_NO_MEM", why);
     }
     return true;

@@ -21,7 +21,6 @@
 #include "classifier.h"
 #include "config.h"
 #include "frames.h"
-#include "http.h"
 #include "se.h"
 #include "led.h"
 #include "ultrasonic.h"
@@ -831,8 +830,9 @@ void setup()
     logHeap("after WiFi start");
 
     startMdns();
-    const bool http = httpStart();
-    logHeap("after HTTP start");
+
+    Serial.println("HTTP server disabled: TinyML-only mode");
+    logHeap("after HTTP disabled");
 
     /* Last, so that WiFi, mDNS and HTTP already have their memory; it takes
      * its own only if enough stays free for the stream viewers. */
@@ -841,10 +841,6 @@ void setup()
 #else
     Serial.println("classifier: not built in (SMARTBIN_CLASSIFIER_ENABLE=0)");
 #endif
-    if (http) {
-        Serial.printf("ready: http://%s.local/ or http://%s/\n", SMARTBIN_HOSTNAME,
-                      (WiFi.getMode() == WIFI_MODE_AP ? WiFi.softAPIP() : WiFi.localIP()).toString().c_str());
-    }
 }
 
 void loop()
@@ -882,6 +878,4 @@ void loop()
             }
         }
     }
-
-    httpPoll(10);
 }
