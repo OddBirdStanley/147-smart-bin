@@ -739,7 +739,8 @@ void logHeap(const char *when)
 
 /* Arduino's auto-reconnect gives up after some disconnect reasons (no AP
  * found, a failed handshake), so a router that is down for a while would
- * otherwise never be rejoined. Retry every 10 s in STA mode. */
+ * otherwise never be rejoined. Retry every 10 s while the STA side is on:
+ * WIFI_STA after a join, WIFI_AP_STA in the access point fallback. */
 void wifiKeepAlive()
 {
     if (!(WiFi.getMode() & WIFI_MODE_STA) ||
@@ -762,7 +763,11 @@ bool joinNetwork()
         return false;
     }
 
-    WiFi.mode(WIFI_AP_STA);
+    /* STA only. WIFI_AP_STA here would also start the driver's soft AP with
+     * its stored or default configuration (an open "ESP_XXXXXX" network when
+     * nothing is stored), which nobody asked for and which costs heap. The
+     * fallback below adds the AP side when it is wanted. */
+    WiFi.mode(WIFI_STA);
     WiFi.setScanMethod(WIFI_ALL_CHANNEL_SCAN);
 
     Serial.printf("wifi: joining \"%s\"\n", creds.wifiSsid.c_str());
@@ -792,7 +797,10 @@ bool joinNetwork()
     return false;
 }
 
-/* Until the next reboot; a bin that fell back to AP does not retry STA. */
+/* Until the next reboot. WIFI_AP_STA keeps the STA side configured, so
+ * wifiKeepAlive() keeps retrying the hotspot every 10 s; each retry scans
+ * all channels, and joining a hotspot on another channel moves the access
+ * point there too (one radio). */
 void startAccessPoint()
 {
     char ssid[33];
@@ -1156,7 +1164,7 @@ void setup()
 #if SMARTBIN_HTTP_ENABLE
     if (http) {
         Serial.printf("ready: http://%s.local/ or http://%s/\n", SMARTBIN_HOSTNAME,
-                      (WiFi.getMode() == WIFI_MODE_AP ? WiFi.softAPIP() : WiFi.localIP()).toString().c_str());
+                      (WiFi.isConnected() ? WiFi.localIP() : WiFi.softAPIP()).toString().c_str());
     }
 #endif
 }

@@ -266,7 +266,9 @@ void status(int fd)
     d.min_free_heap = esp_get_minimum_free_heap_size();
     d.largest_free_block = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
 
-    const bool ap = (WiFi.getMode() == WIFI_MODE_AP);
+    /* The fallback runs WIFI_AP_STA, so "ap" means serving the access point
+     * without a hotspot connection. */
+    const bool ap = !WiFi.isConnected() && (WiFi.getMode() & WIFI_MODE_AP);
     const String ssid = ap ? WiFi.softAPSSID() : String(SMARTBIN_WIFI_STA_SSID);
     const String ip = (ap ? WiFi.softAPIP() : WiFi.localIP()).toString();
     d.wifi_mode = ap ? "ap" : "sta";
