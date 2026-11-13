@@ -51,16 +51,19 @@ On Windows, see *Windows* below.
 
 | Env | What | RAM (static) | Flash (app) |
 |---|---|---|---|
-| `camera` (default) | Arducam Mini 2MP Plus, classifier on, secure element off | 51,084 B | 1,205,921 B |
-| `testpattern` | No camera: ten embedded 320x240 JPEGs at about 10 fps, to check WiFi, the viewer and a phone on a bare board | 51,084 B | 1,266,189 B |
-| `camera-se` | `camera` plus the read-only ATECC608A probe | 51,124 B | 1,208,821 B |
-| `camera-noml` | `camera` without the classifier: no TFLM, no model, 115,848 bytes more heap; `/api/classify` answers 404 | 47,432 B | 807,117 B |
+| `camera` (default) | Arducam Mini 2MP Plus, classifier on, secure element off | 68,956 B | 1,342,993 B |
+| `testpattern` | No camera: ten embedded 320x240 JPEGs at about 10 fps, to check WiFi, the viewer and a phone on a bare board | 68,956 B | 1,403,325 B |
+| `camera-se` | `camera` plus the read-only ATECC608A probe | 68,988 B | 1,345,749 B |
+| `camera-noml` | `camera` without the classifier: no TFLM, no model, 115,848 bytes more heap; `/api/classify` answers 404 | 65,304 B | 942,757 B |
 
-Measured on 2026-11-11 from `pio run` output. RAM is static `.data` +
-`.bss` out of 327,680 bytes; the heap figures come only from the boot log
-(see *RAM*). Flash is the app image out of a 1,966,080-byte OTA slot
-(41–64 %). The classifier adds 3,652 bytes of static RAM and 398,804 bytes
-of flash (`camera` against `camera-noml`); 306,952 of those are the model.
+Measured on 2026-11-13 from `pio run` output (branch `mqtt-bearssl`). RAM is
+static `.data` + `.bss` out of 327,680 bytes; the heap figures come only
+from the boot log (see *RAM*). Flash is the app image out of a
+1,966,080-byte OTA slot (48–71 %). The classifier adds 3,652 bytes of static
+RAM and 400,236 bytes of flash (`camera` against `camera-noml`); 306,952 of
+those are the model. MQTT over BearSSL adds 16,720 bytes of static RAM to
+`camera` against master's mbedTLS build (52,236 B, 1,358,421 B), whose TLS
+memory was heap instead (*Cloud (MQTT over TLS)*).
 
 ## WiFi credentials
 
@@ -479,6 +482,45 @@ EMQX Cloud is, is not known.
   `SET_LOOP_TASK_STACK_SIZE(12 * 1024);` at file scope in `main.cpp` (a
   core macro; the extra stack comes out of the heap).
 
+**Telemetry** (topic `iot/<TEAM_ID>/telemetry`, QoS 0, not retained): one
+JSON object per message, sent every `PERIOD_MS` (5 min) and on each bin
+event. Since 2026-11-13 it ends with `event`, and a failed classification
+adds why:
+
+```json
+{"seq":42,"distance_cm":8.53,"item_detected":true,"led_on":false,"classification":"trash","trash_probability":0.8828,"rssi":-61,"uptime_s":420,"event":"classification_complete"}
+{"seq":43,"distance_cm":8.47,"item_detected":true,"led_on":false,"classification":"unknown","trash_probability":0.0000,"rssi":-61,"uptime_s":431,"event":"classification_complete","classify_error":"NOT_READY","classify_error_detail":"ESP_ERR_NO_MEM"}
+```
+
+- `event`: `heartbeat` (the periodic message), `item_detected`,
+  `classification_complete`, `item_removed`, or `manual` (Serial `PUB`).
+- `classify_error`: only after a failed classification, until the item is
+  removed: `NOT_READY`, `CAMERA_ERROR`, `NO_FRAME`, `FAILED` (the
+  classifier's `ClassifyError`), or `DISABLED` in a build without the
+  classifier. With `NOT_READY`, `classify_error_detail` is the classifier's
+  own reason (`ESP_ERR_NO_MEM`, `ESP_ERR_INVALID_STATE`, ...).
+- The other fields are unchanged. `classification` and `trash_probability`
+  hold the current item's result until it is removed (`"unknown"` and 0
+  otherwise), so only `classification_complete` marks a new prediction.
+  `distance_cm` is -1 when nothing is in range.
+- The longest message is 277 bytes; the JSON buffer is 384 bytes and
+  PubSubClient's 512 (topic and header included: 301). A message that does
+  not fit is logged and not sent.
+
+**Dashboard** (`nodered/flows.json`, tab "147 Smart Bin cloud dashboard",
+`http://localhost:1880/dashboard/147smartbin`, Dashboard 2): the
+Classification text, Trash Probability gauge and Trash Probability History
+chart update only on a prediction (`classification_complete` with a class),
+so they keep the last one across heartbeats and removals; the text gives
+its time, or `no prediction (NOT_READY: ESP_ERR_NO_MEM)` and the like when
+it failed. Messages without `event` (older firmware) never update them.
+The Distance gauge ignores -1, and a Distance text says `no reading`. To
+check the widgets without the board, click the inject nodes on that tab:
+**Test: fake prediction** (trash, 88.28 %), **Test: failed
+classification** and **Test: item removed** (the prediction must stay).
+Then put a real item in front of the board and watch for a new point on
+the chart.
+
 **First hardware run.** Build and flash `camera` (`pio run -d firmware -t
 upload`, then `pio device monitor -b 115200`) and look for:
 
@@ -536,20 +578,23 @@ app to `app0`.
 
 ## RAM
 
-Measured: 51,084 bytes of static data (`camera`; 47,432 in `camera-noml`).
-Everything else here is an estimate until the board runs. The boot log prints the internal heap
+Measured: 68,956 bytes of static data (`camera`; 65,304 in `camera-noml`),
+15,176 of them the `BearSSLClient` object (MQTT's TLS, *Cloud (MQTT over
+TLS)*). Everything else here is an estimate until the board runs. The boot log prints the internal heap
 (free, largest free block, lowest so far) at boot, after the frame buffers,
-after WiFi start and after HTTP start; `/api/status` carries the same
-figures, and the capture task and each stream task log how much of their
+after WiFi start, after HTTP start (or "HTTP disabled"), and before and
+after each MQTT connect; `/api/status` carries the same figures when HTTP
+is on, and the capture task and each stream task log how much of their
 stack was never used.
 
 What takes the heap: the core's 8 KiB `loop()` task (before `setup()`),
 then the two frame buffers (2 × 16 KiB by default), a 4 KiB capture task,
-WiFi, lwIP and mDNS, and per viewer a 4 KiB task plus TCP and WiFi buffers
+WiFi, lwIP and mDNS, PubSubClient's 512-byte buffer, and per viewer a 4 KiB task plus TCP and WiFi buffers
 while a frame is in flight (about 10–15 KB, an estimate from lwIP's
 5,760-byte `TCP_SND_BUF`). Last in `setup()`, the classifier takes
 115,848 bytes in three blocks, or nothing (see *Classifier*). Once `setup()`
-is done, nothing our code allocates is larger than a 4 KiB task stack. The ESP-IDF version's estimate of
+is done, nothing our code allocates is larger than a 4 KiB task stack; the
+MQTT connection's TLS state is static, and its TCP socket is lwIP's. The ESP-IDF version's estimate of
 about 80–130 KB free after start-up is a starting point, not a measurement.
 At 800x600 and above the 64 KiB buffers are unlikely to leave enough room
 without PSRAM (estimate).
@@ -639,6 +684,13 @@ differs:
   figures, the handshake time, whether the broker honours
   max_fragment_length, `SMARTBIN_MQTT_TLS_VERIFY=1` against the real
   broker, and SNTP on the venue's network (see *Cloud (MQTT over TLS)*).
+- The dashboard changes in `nodered/flows.json` have not been loaded into
+  Node-RED. Checked on 2026-11-13 without it: the file parses, every wire
+  and reference points at an existing node, and the processing function,
+  run under Node.js 22 against a sample of each event type (a failed
+  classification and `distance_cm` -1 included) and the three test
+  payloads, gives the expected widget updates. How Dashboard 2 draws the
+  -100..-30 dBm gauge is unchecked.
 - `pio run -t upload` and `pio device monitor` themselves.
 - Anything on Windows (build, upload, monitor, host tests), and the host
   tests on macOS.
