@@ -152,7 +152,7 @@ bool loadCredentials() {
   creds.mqttPass = prefs.getString("mqtt_pass", "");
   prefs.end();
 
-  Serial.printf("SSID: %s\n",creds.wifiSsid);
+  Serial.printf("SSID: %s\n", creds.wifiSsid.c_str());
   return (creds.wifiSsid != "" && creds.mqttHost != "" && creds.mqttUser != "");
 }
 
