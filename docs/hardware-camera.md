@@ -3,13 +3,15 @@
 How to wire, power and configure the ArduCAM Mini 2MP Plus, the one camera
 module the firmware supports, and what it can do.
 
-**Status (2026-11-07):** none of this has been checked on hardware. The
-driver (`firmware/src/arducam.cpp`, Arduino `SPI` and `Wire`) builds with
-PlatformIO but has never run. Pin and register facts come from Arducam's
-and Espressif's code and docs, and are marked where they are from memory or
-are estimates. The owner confirmed the module ([QUESTIONS.md](QUESTIONS.md)
-Q2), so the default `camera` env drives the Mini. The `testpattern` env
-stays available for a bare board.
+**Status (2026-11-14):** the driver (`firmware/src/arducam.cpp`, Arduino
+`SPI` and `Wire`) has run once: on 2026-11-11 the owner's board booted a
+`camera` build and found the OV2640. Whether frames came and looked right is
+not recorded, so the rest of this file is still unchecked on hardware. Pin
+and register facts come from Arducam's and Espressif's code and docs, and
+are marked where they are from memory or are estimates. The owner
+confirmed the module ([QUESTIONS.md](QUESTIONS.md) Q2), so the default
+`camera` env drives the Mini. The `testpattern` env stays available for a
+bare board.
 
 The Arducam Mega 3MP / 5MP driver was removed on 2026-11-04; it is in git
 history at a178ea9.
@@ -62,11 +64,16 @@ still open (Q3).
   input (CS), so it should not upset booting. This has not been checked.
 - Only the camera is on this SPI bus. If you add another SPI device, first
   check that the camera releases MISO while its CS is high. Some Arducam
-  boards are reported not to; this is unverified for the Mini.
+  boards are reported not to; this is unverified for the Mini. The course
+  kit's `include/iot_pins.h` puts its OLED's CS on GPIO 5, the camera's CS:
+  that map is the kit's, not the firmware's (`firmware/README.md`, *Lab-kit
+  headers*).
 
 ## Power and voltage
 
-- **Keep every signal at 3.3 V.** ESP32 GPIOs are not 5 V tolerant.
+- **Keep every signal at 3.3 V.** ESP32 GPIOs are not 5 V tolerant. The
+  same goes for the ultrasonic sensor's echo on GPIO 27, whose level is not
+  known yet ([QUESTIONS.md](QUESTIONS.md) Q13).
 - Arducam lists the module as working from a 3.3 V or a 5 V supply. That
   is from memory of the product page and has not been checked here. Unless
   you have confirmed that the module's I/O stays at 3.3 V when VCC is 5 V,
@@ -195,5 +202,8 @@ missing GPIO 22/23, the C3's single SPI host) are in git history at tag
 ## What only the hardware owner can tell us
 
 - Whether SDA/SCL have external pull-ups (Q3).
-- Whether frames decode and look right, and which way up they are.
+- Whether frames decode and look right, and which way up they are. With
+  HTTP off (the default) there is no stream to look at; build with
+  `-DSMARTBIN_HTTP_ENABLE=1` to see frames, at the cost of the classifier's
+  memory (`firmware/README.md`, *Classifier* → *Memory*).
 - Whether the Mini's frames need any of the fixes listed above.
