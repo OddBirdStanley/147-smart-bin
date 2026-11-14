@@ -59,7 +59,38 @@
 #define SMARTBIN_WIFI_AP_MAX_STA 4
 #endif
 
+/* ---- Cloud (MQTT over TLS, src/main.cpp) ---------------------------- */
+
+/* 0 (default): the TLS connection to the broker is encrypted but the broker
+ * is NOT verified. Any server that answers on the broker's name (a spoofed
+ * DNS answer, a hostile hotspot) can pose as the broker and read the MQTT
+ * username, password and telemetry. Same behaviour as the lab's
+ * setInsecure() before; kept so the first hardware test measures memory
+ * only. 1: the broker's certificate chain must end at a trust anchor
+ * (ArduinoBearSSL's built-in roots, plus include/mqtt_ca.h if it exists),
+ * be in date, and name the broker host; no connection is tried until SNTP
+ * has set the clock. firmware/README.md "Cloud (MQTT over TLS)". */
+#ifndef SMARTBIN_MQTT_TLS_VERIFY
+#define SMARTBIN_MQTT_TLS_VERIFY 0
+#endif
+/* SNTP servers, started once WiFi is up. The clock matters only with
+ * SMARTBIN_MQTT_TLS_VERIFY=1 (certificate dates). */
+#ifndef SMARTBIN_NTP_SERVER_1
+#define SMARTBIN_NTP_SERVER_1 "pool.ntp.org"
+#endif
+#ifndef SMARTBIN_NTP_SERVER_2
+#define SMARTBIN_NTP_SERVER_2 "time.nist.gov"
+#endif
+
 /* ---- Stream ---------------------------------------------------------- */
+
+/* 1 starts the HTTP server (docs/API.md: viewer, /stream, /capture,
+ * /api/status, /api/classify) and answers it from loop(). 0 (default since
+ * 2026-11-13) leaves it off to save heap for the classifier and MQTT; the
+ * code is still compiled. */
+#ifndef SMARTBIN_HTTP_ENABLE
+#define SMARTBIN_HTTP_ENABLE 0
+#endif
 
 /* Concurrent /stream viewers, 1-8. Each one costs a 4 KiB task stack plus up
  * to about 10-15 KB of TCP and WiFi buffers while a frame is in flight (an
@@ -128,13 +159,18 @@
 #define SMARTBIN_JPEG_QUALITY 12
 #endif
 /* Bytes per JPEG frame buffer, a multiple of 4. Two are allocated at boot,
- * before WiFi; a frame that does not fit is dropped (camera.dropped). At
- * 320x240 and quality 12 the 57 frames saved from the owner's camera
- * (tinyML/dataset) are 3.4-8.0 KB, so 16 KiB leaves twice the largest; the
- * other sizes are estimates (esp32-camera sizes a JPEG buffer at
+ * before WiFi; a frame that does not fit is dropped (camera.dropped) and
+ * logged as "camera: FRAME TOO BIG". At 320x240 and quality 12 the 57
+ * frames saved from the owner's camera (tinyML/dataset) are 3.4-8.0 KB.
+ * With HTTP off only the classifier reads frames, and 12 KiB leaves 1.5
+ * times the largest, which gives the classifier 8 KiB more heap. With HTTP
+ * on, 16 KiB leaves twice the largest, because a viewer sees every dropped
+ * frame. The other sizes are estimates (esp32-camera sizes a JPEG buffer at
  * width x height / 5). */
 #ifndef SMARTBIN_FRAME_BUF_SIZE
-#if SMARTBIN_FRAME_WIDTH <= 320
+#if SMARTBIN_FRAME_WIDTH <= 320 && !SMARTBIN_HTTP_ENABLE
+#define SMARTBIN_FRAME_BUF_SIZE 12288
+#elif SMARTBIN_FRAME_WIDTH <= 320
 #define SMARTBIN_FRAME_BUF_SIZE 16384
 #elif SMARTBIN_FRAME_WIDTH <= 640
 #define SMARTBIN_FRAME_BUF_SIZE 49152
@@ -162,6 +198,31 @@
  * none of it). */
 #ifndef SMARTBIN_CLASSIFIER_ENABLE
 #define SMARTBIN_CLASSIFIER_ENABLE 1
+#endif
+/* Bytes of internal heap that must stay free once the classifier has taken
+ * its memory; with less, it frees everything and reports ESP_ERR_NO_MEM.
+ * The reserve is for what still allocates after setup():
+ * - HTTP on: (1 + SMARTBIN_STREAM_MAX_CLIENTS) x 16 KiB, as before: each
+ *   viewer's 4 KiB task and its TCP and WiFi buffers, plus as much again
+ *   for the other requests and MQTT.
+ * - HTTP off: 20 KiB for the MQTT connection, WiFi and the rest. This is an
+ *   estimate from the core's sdkconfig and the library sources, not a
+ *   measurement. The TLS handshake is the peak: about 7 KB for the server's
+ *   flight waiting in WiFi RX buffers (lwIP's 5,760-byte receive window is
+ *   4 full segments of 1,436 bytes, each held in a dynamic RX buffer of about
+ *   1.7 KB), 1,436 bytes for WiFiClient's receive buffer, about 3 KB for
+ *   2 unacknowledged send segments (TCP_OVERSIZE_MSS allocates a whole MSS
+ *   per segment), and about 0.5 KB for the socket. That is about 12 KB.
+ *   Other traffic (ARP, DHCP renewals, DNS, SNTP, mDNS replies) and short
+ *   String and event allocations add about 4 KB. The last 4 KB allow for
+ *   fragmentation. BearSSL's buffers are static and PubSubClient's 512-byte
+ *   buffer is allocated before the classifier, so neither counts here. */
+#ifndef SMARTBIN_CLASSIFIER_HEAP_RESERVE
+#if SMARTBIN_HTTP_ENABLE
+#define SMARTBIN_CLASSIFIER_HEAP_RESERVE ((1 + SMARTBIN_STREAM_MAX_CLIENTS) * 16 * 1024)
+#else
+#define SMARTBIN_CLASSIFIER_HEAP_RESERVE (20 * 1024)
+#endif
 #endif
 
 /* ---- Secure element (ATECC608A) ------------------------------------- */

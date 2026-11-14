@@ -4,6 +4,11 @@
 `/capture`, `/api/status`, `POST /api/classify`) with the test frames, so the viewer page
 (`firmware/www/index.html`) can be used with no ESP32. Python 3.10+, stdlib only.
 
+On the bin itself, the HTTP API and this viewer page exist only in a firmware built
+with `-DSMARTBIN_HTTP_ENABLE=1`; the default build has the server off since
+2026-11-13, to leave heap for the classifier and MQTT (`firmware/README.md`). The
+mock always serves it. Nothing here covers the MQTT side (`docs/API.md`, *MQTT*).
+
 ## Run
 
     python3 tools/mock_bin.py                 # http://127.0.0.1:8080/

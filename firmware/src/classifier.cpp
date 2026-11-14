@@ -8,11 +8,13 @@
  * (bilinear.cpp), which writes the int8 input tensor: no full-frame RGB
  * buffer exists. The frame is held only while it is decoded.
  *
- * Memory is taken once, at the end of setup(), after WiFi, mDNS and HTTP
- * have taken theirs, and only if enough heap stays free for the stream
- * viewers afterwards (kHeapReserve); otherwise the classifier reports
- * ESP_ERR_NO_MEM and the rest of the bin runs as before. firmware/README.md
- * ("Classifier") explains the numbers.
+ * Memory is taken once, at the end of setup(), after WiFi, MQTT's buffers,
+ * mDNS and HTTP have taken theirs, and only if enough heap stays free
+ * afterwards for what still allocates at runtime: the MQTT connection, WiFi,
+ * and the stream viewers when HTTP is on (SMARTBIN_CLASSIFIER_HEAP_RESERVE in
+ * config.h). Otherwise the classifier reports ESP_ERR_NO_MEM and the rest of
+ * the bin runs as before. firmware/README.md ("Classifier") explains the
+ * numbers.
  */
 #include "classifier.h"
 
@@ -71,9 +73,10 @@ constexpr size_t kPersistentArenaBytes = 30 * 1024;
 //constexpr size_t kTempArenaBytes = 70 * 1024; // for debugging memory only, above number was not enough when integrating mqtt connection to cloud.
 //constexpr size_t kPersistentArenaBytes = 25 * 1024; // for debugging memory only, above number was not enough when integrating mqtt connection to cloud.
 
-/* No HTTP stream viewers. Keep a smaller safety margin for
- * WiFi, MQTT, camera capture and other runtime allocations. */
-constexpr size_t kHeapReserve = (1 + SMARTBIN_STREAM_MAX_CLIENTS) * 16 * 1024;
+/* Heap that must stay free afterwards. config.h derives the default: 16 KiB
+ * per stream viewer plus 16 KiB with HTTP on, 20 KiB for MQTT and WiFi with
+ * HTTP off. */
+constexpr size_t kHeapReserve = SMARTBIN_CLASSIFIER_HEAP_RESERVE;
 
 /* "No fresh frame" after one capture timeout plus a little for publishing. */
 constexpr uint32_t kFreshFrameTimeoutMs = SMARTBIN_CAPTURE_TIMEOUT_MS + 500;
@@ -245,18 +248,18 @@ bool start()
     Serial.printf("Largest: %u\n",
         (unsigned)heap_caps_get_largest_free_block(kCaps));
 
-    Serial.printf("Reserve required: %u\n",
-        (unsigned)kHeapReserve);
+    Serial.printf("Reserve required: %u (SMARTBIN_CLASSIFIER_HEAP_RESERVE, %s)\n",
+        (unsigned)kHeapReserve, SMARTBIN_HTTP_ENABLE ? "stream viewers, MQTT and WiFi" : "MQTT and WiFi");
 
     Serial.println("============================================");
 
     if (heap_caps_get_free_size(kCaps) < kHeapReserve) {
-        char why[96];
+        char why[128];
 
         snprintf(
             why,
             sizeof(why),
-            "free heap would be below the %u-byte runtime safety reserve",
+            "free heap would be below the %u-byte runtime reserve (SMARTBIN_CLASSIFIER_HEAP_RESERVE)",
             (unsigned)kHeapReserve
         );
 

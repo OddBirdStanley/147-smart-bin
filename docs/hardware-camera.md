@@ -3,13 +3,15 @@
 How to wire, power and configure the ArduCAM Mini 2MP Plus, the one camera
 module the firmware supports, and what it can do.
 
-**Status (2026-11-07):** none of this has been checked on hardware. The
-driver (`firmware/src/arducam.cpp`, Arduino `SPI` and `Wire`) builds with
-PlatformIO but has never run. Pin and register facts come from Arducam's
-and Espressif's code and docs, and are marked where they are from memory or
-are estimates. The owner confirmed the module ([QUESTIONS.md](QUESTIONS.md)
-Q2), so the default `camera` env drives the Mini. The `testpattern` env
-stays available for a bare board.
+**Status (2026-11-14):** the driver (`firmware/src/arducam.cpp`, Arduino
+`SPI` and `Wire`) has run once: on 2026-11-11 the owner's board booted a
+`camera` build and found the OV2640. Whether frames came and looked right is
+not recorded, so the rest of this file is still unchecked on hardware. Pin
+and register facts come from Arducam's and Espressif's code and docs, and
+are marked where they are from memory or are estimates. The owner
+confirmed the module ([QUESTIONS.md](QUESTIONS.md) Q2), so the default
+`camera` env drives the Mini. The `testpattern` env stays available for a
+bare board.
 
 The Arducam Mega 3MP / 5MP driver was removed on 2026-11-04; it is in git
 history at a178ea9.
@@ -62,11 +64,16 @@ still open (Q3).
   input (CS), so it should not upset booting. This has not been checked.
 - Only the camera is on this SPI bus. If you add another SPI device, first
   check that the camera releases MISO while its CS is high. Some Arducam
-  boards are reported not to; this is unverified for the Mini.
+  boards are reported not to; this is unverified for the Mini. The course
+  kit's `include/iot_pins.h` puts its OLED's CS on GPIO 5, the camera's CS:
+  that map is the kit's, not the firmware's (`firmware/README.md`, *Lab-kit
+  headers*).
 
 ## Power and voltage
 
-- **Keep every signal at 3.3 V.** ESP32 GPIOs are not 5 V tolerant.
+- **Keep every signal at 3.3 V.** ESP32 GPIOs are not 5 V tolerant. The
+  same goes for the ultrasonic sensor's echo on GPIO 27, whose level is not
+  known yet ([QUESTIONS.md](QUESTIONS.md) Q13).
 - Arducam lists the module as working from a 3.3 V or a 5 V supply. That
   is from memory of the product page and has not been checked here. Unless
   you have confirmed that the module's I/O stays at 3.3 V when VCC is 5 V,
@@ -86,10 +93,12 @@ The camera is picked by the PlatformIO env: `camera` (the Mini, default) or
 - `SMARTBIN_FRAME_WIDTH`: 320 (default), 640, 800 or 1600; the height is
   3/4 of it. Any other value fails the build.
 - `SMARTBIN_JPEG_QUALITY`: the OV2640 QS register, 0–63, 12 by default.
-- `SMARTBIN_FRAME_BUF_SIZE`: by default 16 KiB at 320x240, 48 KiB at
-  640x480 and 64 KiB at the larger sizes. Two buffers are allocated, in
-  internal RAM on the owner's board (no PSRAM). Frames bigger than this
-  are dropped. See *RAM* in `firmware/README.md`.
+- `SMARTBIN_FRAME_BUF_SIZE`: by default, at 320x240, 12 KiB with the HTTP
+  server off (`SMARTBIN_HTTP_ENABLE=0`, the default) and 16 KiB with it on;
+  48 KiB at 640x480 and 64 KiB at the larger sizes. Two buffers are
+  allocated, in internal RAM on the owner's board (no PSRAM). Frames bigger
+  than this are dropped and logged as `FRAME TOO BIG`. See *RAM* in
+  `firmware/README.md`.
 - `SMARTBIN_CAPTURE_TIMEOUT_MS`: 2000 by default (an estimate with
   headroom).
 - The pins, the SPI clock and the I2C clock in the table above.
@@ -186,12 +195,15 @@ missing GPIO 22/23, the C3's single SPI host) are in git history at tag
 | `no ArduChip on SPI: test register wrote 0x55, read 0xff` (Mini) | CS, SCK, MOSI or MISO wiring, or no power |
 | `no answer from the OV2640 at I2C 0x30` | SDA/SCL swapped or missing, no pull-ups |
 | `I2C 0x30 answered with chip ID ..., not an OV2640` | another device at 0x30, or a different sensor |
-| `frame dropped: FIFO holds N bytes, buffer is M` | raise the frame buffer size, or lower the frame size or quality |
+| `FRAME TOO BIG, dropped: FIFO holds N bytes, buffer is M (K so far; ...)` | raise the frame buffer size, or lower the frame size or quality. Logged for the first oversize frame and then one in 50; `camera.dropped` counts them all |
 | `no JPEG start (FF D8)` / `no JPEG end (FF D9)` | sensor setup or timing; see the Mini list above |
 | `capture not done after 2000 ms` | sensor not streaming, or the timeout is too short for the size |
 
 ## What only the hardware owner can tell us
 
 - Whether SDA/SCL have external pull-ups (Q3).
-- Whether frames decode and look right, and which way up they are.
+- Whether frames decode and look right, and which way up they are. With
+  HTTP off (the default) there is no stream to look at; build with
+  `-DSMARTBIN_HTTP_ENABLE=1` to see frames, at the cost of the classifier's
+  memory (`firmware/README.md`, *Classifier* → *Memory*).
 - Whether the Mini's frames need any of the fixes listed above.

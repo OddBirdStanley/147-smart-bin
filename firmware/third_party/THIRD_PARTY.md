@@ -1,12 +1,15 @@
 # Third-party material in the firmware
 
 Checked on 2026-11-04; paths updated for the PlatformIO port on 2026-11-07;
-the classifier's libraries (sections 2 and 5) added on 2026-11-11. The
+the classifier's libraries (sections 2 and 5) added on 2026-11-11; the MQTT
+libraries and the course kit's headers (sections 6 and 7) listed on
+2026-11-14, with their licences not yet checked. The
 project itself has no licence yet (docs/QUESTIONS.md Q10). Every file
 copied from upstream is in `firmware/third_party/arducam-pico-spi-cam/`,
-unmodified, next to its licence text. The driver (`firmware/src/arducam.cpp`)
+unmodified, next to its licence text, except the course kit's headers in
+`firmware/include/` (section 7). The driver (`firmware/src/arducam.cpp`)
 and `firmware/third_party/ArduCAM.h` were written for this project. Nothing
-of sections 2 and 5 is copied into the repository: PlatformIO links it from
+of sections 2, 5 and 6 is copied into the repository: PlatformIO links it from
 packages it downloads.
 
 ## 1. ArduCAM PICO_SPI_CAM (Arducam): OV2640 tables, vendored
@@ -153,6 +156,32 @@ comments: they are identical in both repositories.
 - **Owner approval:** on 2026-11-11 the owner allowed a pinned registry
   library for TFLM. That is an exception to PLAN D10 ("no registry
   libraries").
+
+## 6. MQTT libraries: PubSubClient and ArduinoBearSSL, linked, not vendored
+
+- Sources: the PlatformIO registry packages `knolleary/PubSubClient@2.8`
+  (MQTT) and `arduino-libraries/ArduinoBearSSL@1.8.0` (TLS, with BearSSL
+  inside), pinned in `firmware/platformio.ini` `[mqtt]` and downloaded into
+  `firmware/.pio/libdeps/` (git-ignored). No file of them is in this
+  repository.
+- ArduinoBearSSL's own dependencies (`Arduino_SecureElement@1.0.1`,
+  `ArduinoECCX08@1.4.1`, `Arduino_SE05X@0.0.2`) are pinned too, but
+  `lib_ignore` keeps them out of the build.
+- Licences: **not checked yet**. No copy of these packages was on this
+  machine when this section was written (2026-11-14), and the check needs
+  their `LICENSE` files. Do it before binaries are handed out. Flagged for
+  the owner with Q10.
+
+## 7. IoT@UCI course kit headers, copied
+
+- `firmware/include/iot_common.h`, `iot_display.h`, `iot_pins.h` and
+  `iot_provision.h`: given code from the IoT@UCI course kit (Fall 2026),
+  committed by the collaborator in 337fb95.
+  `iot_provision.h` is used; the others are not
+  (`firmware/README.md`, *Lab-kit headers*).
+- Licence: none stated in the files. Whether the course allows
+  redistribution in a public repository is not known; flagged for the owner
+  with Q10.
 
 ## The model
 

@@ -59,8 +59,10 @@ for comparison.
 
 ## On the ESP32
 
-The firmware runs this model for `POST /api/classify`; the details are in
-`firmware/README.md` under "Classifier". In short:
+The firmware runs this model once for each item its ultrasonic sensor detects
+(the result goes out over MQTT), and for `POST /api/classify` in a build with
+the HTTP server; the details are in `firmware/README.md` under "Classifier". In
+short:
 
 - The firmware embeds its own copy, `firmware/model/trash_classifier.tflite`,
   so retraining here changes nothing on the bin until you copy the new model
@@ -91,9 +93,11 @@ The firmware runs this model for `POST /api/classify`; the details are in
 - Memory, measured with a host build of the same runtime: a tensor arena
   of 73,728 bytes for the activations plus 30,720 bytes for the persistent
   part (TFLM reports 103,520 bytes in use). With the resize buffers that is 115,848 bytes of heap. The
-  model and runtime add 398,804 bytes to the app image (61 % of the
-  1,966,080-byte OTA slot in all). Whether that heap is free next to WiFi
-  and two stream viewers has not been measured on the board.
+  model and runtime add 400,344 bytes to the app image (on 2026-11-13; the
+  `camera` build is 68 % of the 1,966,080-byte OTA slot in all). On the
+  owner's board on 2026-11-11 that heap was not free next to WiFi and two
+  stream viewers (`ESP_ERR_NO_MEM`); the defaults have changed since, and
+  the fit is not measured yet.
 - The nine validation images, decoded on the PC and run through the
   firmware's resize and a host build of the runtime, are all correct:
   - recyclable: 0.01953125, 0.1953125, 0.01171875, 0.04296875
