@@ -2,33 +2,50 @@
 
 **MVP goal:** watch the bin's camera live on a phone over WiFi.
 
-**Not in the MVP:** what the bin does with a scan result, TLS (it is explored but
-not wired in), OTA, and a provisioning UI. On-board classification (one frame,
-on request) was added after the MVP on 2026-11-11 (D11).
+**Not in the MVP:** what the bin does with a scan result, TLS for the phone↔bin
+link (it is explored but not wired in), OTA, and a provisioning UI. On-board
+classification (one frame, on request) was added after the MVP on 2026-11-11
+(D11). Since 2026-11-13 the default build is the collaborator's IoT pipeline
+instead (D13–D15): an ultrasonic trigger, the classifier, and MQTT telemetry over
+TLS to a cloud broker and a Node-RED dashboard, with credentials typed over
+Serial. The MVP's HTTP viewer and stream are still in the code, off by default
+(D12).
 
 ## Architecture
 
 ```
-            bin                                   phone
- ┌────────────────────────────────┐
- │ ESP32 (Arduino-ESP32 2.0.17)   │  WiFi   any browser
- │  ├ SPI ── Arducam (camera)     │ ──────▶ http://smartbin.local/  (or the IP)
- │  ├ Wire ─ Arducam SCCB (Mini)  │
- │  ├ Wire ─ ATECC608A (probe)    │
- │  └ HTTP :80  /  /stream        │
- │              /capture          │
- │              /api/status       │
- │              /api/classify     │
- └────────────────────────────────┘
+              bin                                    cloud               laptop
+ ┌──────────────────────────────────────┐
+ │ ESP32 (Arduino-ESP32 2.0.17)         │
+ │  ├ GPIO ─ ultrasonic sensor (trigger)│
+ │  ├ GPIO ─ LED                        │  MQTT over TLS   ┌────────────┐   ┌───────────┐
+ │  ├ SPI ── Arducam (camera)           │  port 8883       │ EMQX Cloud │   │ Node-RED  │
+ │  ├ Wire ─ Arducam SCCB (Mini)        │ ───────────────▶ │  broker    │ ─▶│ dashboard │
+ │  ├ Wire ─ ATECC608A (probe, off)     │  iot/T20/...     └────────────┘   └───────────┘
+ │  ├ classifier (TFLM, on the board)   │
+ │  └ HTTP :80 (only with               │  WiFi   any browser
+ │     SMARTBIN_HTTP_ENABLE=1)          │ ──────▶ http://smartbin.local/  (or the IP)
+ └──────────────────────────────────────┘
 ```
 
-Firmware (`firmware/`, PlatformIO): `setup()` starts the buses, the optional SE
-probe, the capture task and its two frame buffers, WiFi, mDNS and HTTP.
-`loop()` answers `/`, `/capture` and `/api/status`; each `/stream` viewer gets
-its own task, so a stream never blocks the other endpoints.
+The flow: the ultrasonic sensor sees an item within 15 cm → the LED goes on and
+the classifier labels the next camera frame trash or recyclable → MQTT telemetry
+(`item_detected`, `classification_complete`, `item_removed`, plus a heartbeat
+every 5 minutes) → the EMQX Cloud broker → the Node-RED dashboard. The topics and
+payload are in `API.md`.
 
-WiFi joins your network (STA) when credentials are configured. If it fails, or no
-credentials are set, the bin opens its own access point (AP).
+Firmware (`firmware/`, PlatformIO): `setup()` starts the LED and the ultrasonic
+sensor, the buses, the optional SE probe, the capture task and its two frame
+buffers, then takes the credentials from NVS (asking over Serial if there are
+none), the MQTT client, WiFi, mDNS, HTTP if built in, and last the classifier.
+`loop()` runs the bin's state machine, the Serial console, WiFi and MQTT, and
+the heartbeat. With HTTP built in it also answers `/`, `/capture`,
+`/api/status` and `/api/classify`; each `/stream` viewer gets its own task, so
+a stream never blocks the other endpoints.
+
+WiFi joins the hotspot whose credentials were typed over Serial and stored in
+NVS (STA). `setup()` waits for them when none are stored. If the join fails,
+the bin opens its own access point (AP).
 
 ## Decisions (lead, 2026-11-04; all revisable)
 
@@ -44,8 +61,11 @@ credentials are set, the bin opens its own access point (AP).
 | D8 | Frame broker: one capture task fills two buffers, and stream clients read the latest frame | The camera FIFO is single-reader. Drivers are never called concurrently. |
 | D9 | Hardware as answered on 2026-11-04: classic ESP32 with no PSRAM, Arducam Mini 2MP Plus, the DevKitC default pins, 3.3 V. The ATECC608A is not installed, so the secure element is off by default and its code is left out of the build. The Mega driver is removed (it is in git history at a178ea9). | The owner's answers to Q1–Q4. |
 | D10 | PlatformIO + Arduino-ESP32 2.0.17 (`platform = espressif32@6.9.0`, ESP-IDF 4.4.7 underneath), board `esp32dev`, no registry libraries. Replaces D1 (2026-11-07). The ESP-IDF tree is at tag `esp-idf-final`. **Amended 2026-11-11 (owner): prefer an existing library over building it in-house; a registry library is allowed when pinned to an exact version in `lib_deps` (the first build of an env then downloads it once). The whole build is now `-std=gnu++17` (ESP_TF needs it).** | The owner asked for a simpler firmware. With one known board and camera, the IDF's flexibility (Kconfig, component vtables, managed components) cost more than it gave. Cost: the core's prebuilt IDF 4.4 has no secure-element TLS (`docs/security.md` §3, §8), so the TLS phase needs its own route. |
-| D11 | On-board classification on request (2026-11-11, the owner's request): `POST /api/classify` classifies the first frame captured after the request with the collaborator's MobileNetV1 0.25 int8 model (`tinyML/`, the 25-epoch export, copied to `firmware/model/` with its sha256). TFLM + ESP-NN come from ESP_TF 2.1.1; the JPEG is decoded by the core's `esp_jpg_decode()` straight into a TF-exact bilinear resize, with no full-frame RGB buffer. Memory (115,848 bytes, host-measured) is taken once after WiFi and only if 48 KiB stays free; otherwise the classifier reports not ready and the rest runs as before. `SMARTBIN_CLASSIFIER_ENABLE` (default 1); env `camera-noml` builds without it. | The owner asked for it, with a viewer button. One shot on request keeps the camera stream and RAM budget intact; no PSRAM rules out a full-frame decode. |
+| D11 | On-board classification on request (2026-11-11, the owner's request): `POST /api/classify` classifies the first frame captured after the request with the collaborator's MobileNetV1 0.25 int8 model (`tinyML/`, the 25-epoch export, copied to `firmware/model/` with its sha256). TFLM + ESP-NN come from ESP_TF 2.1.1; the JPEG is decoded by the core's `esp_jpg_decode()` straight into a TF-exact bilinear resize, with no full-frame RGB buffer. Memory (115,848 bytes, host-measured) is taken once after WiFi and only if 48 KiB stays free; otherwise the classifier reports not ready and the rest runs as before. `SMARTBIN_CLASSIFIER_ENABLE` (default 1); env `camera-noml` builds without it. **Amended:** the reserve, (1 + viewers) × 16 KiB, became 32 KiB when b38ade6 cut the default to one viewer, and is `SMARTBIN_CLASSIFIER_HEAP_RESERVE` since 2026-11-13 (20 KiB with HTTP off); since fec3c49 each item the ultrasonic sensor detects also runs it (D13), and `/api/classify` exists only in HTTP builds (D12). | The owner asked for it, with a viewer button. One shot on request keeps the camera stream and RAM budget intact; no PSRAM rules out a full-frame decode. |
 | D12 | MQTT over TLS (the collaborator's EMQX Cloud telemetry, PubSubClient) uses ArduinoBearSSL 1.8.0's `BearSSLClient` over a plain `WiFiClient`, all static, instead of the core's `WiFiClientSecure` (2026-11-13). Its buffers (8,005 B in, 597 B out) and state are one 15,176-byte object in `.bss`. Broker verification stays off by default as before (`SMARTBIN_MQTT_TLS_VERIFY=0`, a small accept-any X.509 engine, SNI kept); 1 verifies against the library's roots plus `include/mqtt_ca.h`, after SNTP. The HTTP server is back behind `SMARTBIN_HTTP_ENABLE` (default 0, as 32ff4e5 left it). | The core's prebuilt mbedTLS keeps two ~16.5 KB heap buffers per connection, allocated in `loop()` after the classifier's 115,848 bytes, and the board ran out of memory. BearSSL allocates nothing and its memory is counted before the classifier's heap check. Cost: TLS 1.2 at most, and records over ~8 KB fail unless the input buffer is raised (+8.7 KB) or the broker honours the 512-byte max_fragment_length BearSSL asks for. Heap gain on the board not measured yet. |
+| D13 | The collaborator's (fec3c49, 2026-11-11): an ultrasonic sensor triggers the classifier. A state machine in `loop()` (`updateSmartBin()`) waits for 2 readings in a row within `SMARTBIN_DETECT_DISTANCE_CM` (15 cm, 100 ms apart), turns the LED on, classifies once after 300 ms, turns the LED off, then waits until one reading (every 300 ms) is out of range. Trigger on GPIO 26, echo 27, LED 25 (`config.h`). | One classification per item, without the phone, and never the same item twice. Recorded by the lead on 2026-11-14 from the code; the sensor model and its voltage are open (Q13), and so is what the bin does with the result (Q16). |
+| D14 | The collaborator's (337fb95, 2026-11-12; 32ff4e5, 2026-11-13): the bin reports over MQTT to an EMQX Cloud broker on port 8883, from the course's Lab 5 template (PubSubClient; the TLS became D12's). Topics `iot/T20/telemetry` (JSON on each event and a 5-minute heartbeat, QoS 0, not retained) and `iot/T20/status` (retained `online`, Last Will `offline`). A Node-RED Dashboard 2 flow (`firmware/nodered/flows.json`) shows it and alerts when the bin goes offline. 32ff4e5 took the HTTP server out to free heap; D12 brought it back behind a switch, off by default. | The course's IoT pipeline: telemetry to a cloud broker, a dashboard and an offline alert. The Last Will lets the broker report a dead bin. Cost: no phone viewer in the default build, and an internet dependency. Recorded by the lead on 2026-11-14. |
+| D15 | The collaborator's (337fb95, 2026-11-12): the Wi-Fi and MQTT credentials are typed over Serial (`PROVISION`, `FORGET`, at boot within 3 s or while running) and kept in NVS (`Preferences`, namespace `iot-smartbin`), not in source or `secrets.h`. With none stored, `setup()` waits for them with no timeout. The course kit's `include/iot_*.h` came with it. | The Lab 5 template's way: no secrets in the repository, and one firmware image for any network and broker login. Cost: a bin without stored credentials does not boot unattended, and the values are plain text in flash (`docs/security.md`). Recorded by the lead on 2026-11-14. |
 
 ## Frozen contracts
 
@@ -57,7 +77,9 @@ Lanes code against these. Change them only through the lead.
   `#ifndef`-guarded so `build_flags` can override it
 - `firmware/src/se.h`: read-only SE probe. `config.h` defines
   `SMARTBIN_SE_ENABLE` (0/1) and `SMARTBIN_SE_I2C_ADDR` (7-bit, 0 = auto-probe).
-- `docs/API.md`: HTTP endpoints, shared by the firmware, the mock, and the viewer
+- `docs/API.md`: HTTP endpoints, shared by the firmware, the mock, and the viewer;
+  and the MQTT topics and telemetry payload, shared by the firmware and the
+  Node-RED flow
 - `firmware/testpattern/frame_01..10.jpg`: 320x240 test frames (ffmpeg
   `testsrc`), used by the `testpattern` env and by the mock
 
@@ -134,6 +156,16 @@ the build check runs after that merge.
     48 KiB reserve), decode and invoke time, TJpgDec vs libjpeg pixel drift. ESP_TF's
     author has tested only the ESP32-S3 on core 3.x. Nothing has run on the board,
     in a browser or on a phone.
+  - Later that day the owner flashed the board for the first time: it booted
+    and found the OV2640, and the classifier reported `ESP_ERR_NO_MEM` (119,736
+    bytes free after HTTP start, largest block 110,580). b38ade6 cut the frame
+    buffers to 2 × 16 KiB and the viewers to one. Whether frames, the stream and
+    a phone worked is not recorded.
+- 2026-11-11 to 2026-11-13: the collaborator's commits on `master`: fec3c49, the
+  ultrasonic sensor, the LED and the state machine (D13); 337fb95, MQTT to EMQX
+  Cloud with Serial provisioning, the course kit's headers and the Node-RED flow
+  (D14, D15); 32ff4e5, the HTTP server taken out to free heap, and the finished
+  flow. Their commits record no hardware results.
 - 2026-11-13: branch `mqtt-bearssl`: MQTT's TLS moves from the core's mbedTLS
   to ArduinoBearSSL (D12), to cut RAM. HTTP is back behind
   `SMARTBIN_HTTP_ENABLE` (off by default), and `camera-noml` builds again (it
@@ -158,3 +190,11 @@ the build check runs after that merge.
     reserve; with HTTP on it still does not fit. `firmware/README.md`
     *First hardware run* has the budget and the next levers. Not run on
     the board.
+- 2026-11-14: ESP-IDF output that arrived with fec3c49 (`firmware/build/`,
+  `managed_components/`, `sdkconfig*`, `dependencies.lock`) was purged from the
+  whole history, and a1003a8 git-ignores it; the rewritten history is not
+  pushed yet. The docs were aligned with the code on `mqtt-bearssl`: the
+  ultrasonic trigger, MQTT (now in `API.md`), Serial provisioning, the
+  dashboard, the course kit's headers, HTTP off by default, and the
+  security notes. Decisions D13–D15 record the collaborator's design;
+  Q13–Q18 are new.
