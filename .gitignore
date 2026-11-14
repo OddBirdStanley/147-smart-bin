@@ -12,3 +12,17 @@ __pycache__/
 # Editors
 .vscode/
 *.swp
+
+# ESP-IDF output and caches. The firmware builds with PlatformIO
+# (firmware/.pio/), so none of these belong in the repo; ESP-IDF or its
+# VS Code extension recreates them locally.
+firmware/build/
+firmware/managed_components/
+firmware/sdkconfig
+firmware/sdkconfig.old
+firmware/dependencies.lock
+.cache/
+
+# OS metadata
+.DS_Store
+Thumbs.db
