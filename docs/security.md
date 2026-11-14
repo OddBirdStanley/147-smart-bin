@@ -1,9 +1,17 @@
 # Secure element and secure connections
 
-Lane L3 (`lane/se`). This file covers two things: how the firmware talks to the
-ATECC608A today (read-only), and the options for making the phone↔bin connection
+Lane L3 (`lane/se`). This file covers what the firmware exposes today (MQTT
+over TLS, stored credentials, the fallback access point, mDNS), how it talks to
+the ATECC608A (read-only), and the options for making the phone↔bin connection
 secure later. It answers no owner question by itself. Q4, Q5 and Q7 in
 `QUESTIONS.md` decide which option fits.
+
+**Status, 2026-11-14.** The default build now reports to a cloud MQTT broker
+over TLS and keeps the Wi-Fi and MQTT logins in NVS, typed over Serial; the
+HTTP server is off by default. [The firmware as built
+today](#the-firmware-as-built-today) describes what that exposes. The rest of
+this file is unchanged: the phone↔bin options below still stand, and the
+ATECC608A is still not fitted.
 
 **Status, 2026-11-07.** The firmware moved from ESP-IDF v5.5 to PlatformIO +
 Arduino-ESP32 2.0.17, which runs on ESP-IDF 4.4.7 (PLAN D10). The probe is
@@ -23,6 +31,8 @@ implemented in this lane.
 
 Contents:
 
+- [The firmware as built today](#the-firmware-as-built-today)
+
 1. [What the firmware sends to the chip](#1-what-the-firmware-sends-to-the-chip)
 2. [Factory default I2C addresses](#2-factory-default-i2c-addresses)
 3. [Driver choice](#3-driver-choice)
@@ -36,6 +46,76 @@ Contents:
 11. [Sources](#11-sources)
 
 ---
+
+## The firmware as built today
+
+What the default `camera` build on branch `mqtt-bearssl` exposes, as of
+2026-11-14. This is read from the code; none of it has been tested on
+hardware. §7–§9 are about the phone↔bin link; this section is about the
+links the bin has now.
+
+**MQTT to the cloud broker** (`firmware/src/main.cpp`; PLAN D12, D14).
+
+- TLS by ArduinoBearSSL 1.8.0 (BearSSL: TLS 1.0–1.2, no 1.3) to an EMQX
+  Cloud deployment on port 8883. SNI is always sent.
+- **The broker is not verified by default** (`SMARTBIN_MQTT_TLS_VERIFY=0`).
+  A small X.509 engine in `main.cpp` accepts any certificate chain, with no
+  trust anchor, date, host-name or key-usage check, and only takes the
+  server's public key from it. The traffic is encrypted against a passive
+  listener, but whoever can answer for the broker's name (a spoofed DNS
+  reply, a hostile hotspot, whoever runs the network the bin joins) can
+  pose as the broker and read the MQTT username, password and every
+  message. The boot log says so in a starred line.
+- `SMARTBIN_MQTT_TLS_VERIFY=1` checks the chain against ArduinoBearSSL's 13
+  built-in roots plus `include/mqtt_ca.h` if it exists, the dates (no
+  connect until SNTP has set the clock) and the host name.
+  `firmware/README.md` *Cloud (MQTT over TLS)* says how to add the broker's
+  CA. Not tried against the real broker.
+- The bin logs in with an MQTT username and password only: no client
+  certificate, and the ATECC608A plays no part (it is not fitted; §8 (B) is
+  the route to a key held in the chip).
+- Who may read or publish on `iot/T20/#` depends on the deployment's users
+  and ACLs, set in the EMQX Cloud console and not recorded here (Q14).
+- Node-RED's side: the flow's broker node uses TLS with "Verify broker
+  (system CAs)" (`verifyservercert` on), so the dashboard does check the
+  broker. Its MQTT and SMTP logins are kept by Node-RED, not in
+  `flows.json`.
+
+**Credentials on the board** (PLAN D15).
+
+- `PROVISION` stores the Wi-Fi SSID and password and the MQTT host,
+  username and password in NVS (namespace `iot-smartbin`, in the 20 KB
+  `nvs` partition at 0x9000 of `min_spiffs.csv`).
+- **They are not encrypted.** The prebuilt `sdkconfig` of Arduino-ESP32
+  2.0.17 has flash encryption and secure boot off
+  (`CONFIG_SECURE_FLASH_ENC_ENABLED` and `CONFIG_SECURE_BOOT` not set) and
+  no NVS encryption, so anyone with the board and a USB cable can read them
+  out of flash (for example with esptool's `read_flash` on that partition).
+- The same cable lets anyone type `FORGET` or `PROVISION`: the Serial
+  console has no authentication.
+- The boot log prints the SSID, MQTT host and username in clear, and the
+  passwords only as their length.
+- `FORGET` clears the namespace with `Preferences::clear()`. Whether NVS
+  then overwrites the old entries or only marks them erased is not checked
+  here. Before handing a board on, `pio run -d firmware -t erase` erases
+  the whole flash.
+
+**Fallback access point.** If the join fails, the bin starts
+`smartbin-XXXX` (channel 6, up to 4 stations) until the next reboot. Its
+password is `SMARTBIN_WIFI_AP_PASSWORD`, **empty by default, so the AP is
+open**; the boot log warns. With HTTP off nothing but mDNS answers on it.
+With HTTP on, the viewer, stream, snapshots and classification are open to
+anyone who joins, as on the hotspot (no HTTP authentication; §8 C2). C3 (a
+WPA2 password) still applies.
+
+**mDNS.** The bin answers `smartbin.local` and advertises `_http._tcp` on
+port 80 (instance "Smart bin", TXT `path=/` and `stream=/stream`) on the
+network it is on, with HTTP off too. That tells anyone on the LAN that a
+camera device is there; with HTTP off the advertised service does not
+answer.
+
+**HTTP**, only when built in (`SMARTBIN_HTTP_ENABLE=1`): plain HTTP with no
+authentication, on the hotspot and on the AP (T1 and T3 in §7).
 
 ## 1. What the firmware sends to the chip
 
@@ -322,7 +402,8 @@ implemented in cryptoauthlib (`calib/calib_*.c`):
     certificates. Some slots are left for the customer.
   - TrustCUSTOM / blank: unconfigured. The owner writes the config zone and
     locks it, which is irreversible (Q5).
-- **What it does not do: TLS.** The ESP32 runs TLS (mbedTLS). The chip only
+- **What it does not do: TLS.** The ESP32 runs TLS (mbedTLS in options A and
+  B below; the MQTT link today uses BearSSL, without the chip). The chip only
   performs the private-key operation (one ECDSA sign per handshake) and keeps
   the key from ever reaching flash.
 
@@ -605,6 +686,8 @@ This is the only option that covers T4 without opening the home network.
   moves to plain ESP-IDF, v5.x or v6.
 - D6: whether GenKey in public-key mode may come back, to read the slot-0
   public key for (A) or (B).
+- Q14 and Q15: who holds the broker's logins, and whether the course
+  requires a particular TLS setup (broker verification on, for example).
 
 ## 11. Sources
 
