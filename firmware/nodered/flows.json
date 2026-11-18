@@ -14,7 +14,7 @@
         "info": "IoT@UCI Lab 5. Device -> HiveMQ Cloud (MQTT over TLS) -> this flow -> Dashboard at http://localhost:1880/dashboard/lab5"
     },
     {
-        "id": "b386ce1127326d39",
+        "id": "73f357618b2a3e7b",
         "type": "tab",
         "label": "147 Smart Bin cloud dashboard",
         "disabled": false,
@@ -743,9 +743,9 @@
         "wires": []
     },
     {
-        "id": "04307b96631868f8",
+        "id": "bc204f25b6bc0cd5",
         "type": "comment",
-        "z": "b386ce1127326d39",
+        "z": "73f357618b2a3e7b",
         "name": "Before you deploy: read the steps (double-click me)",
         "info": "1. Replace T20 with your team ID in the two MQTT-in nodes (and in the group name).\n2. Double-click an MQTT-in node, click the pencil next to 'EMQX Cloud'.\n   Connection tab: Server = your Cluster URL, Port 8883, 'Use TLS' ticked.\n   Security tab: your EMQX username and password.\n3. Deploy. Open http://localhost:1880/dashboard/147smartbin",
         "x": 210,
@@ -753,9 +753,9 @@
         "wires": []
     },
     {
-        "id": "21524e754268aafe",
+        "id": "08b9f8ca1383403c",
         "type": "mqtt in",
-        "z": "b386ce1127326d39",
+        "z": "73f357618b2a3e7b",
         "name": "telemetry",
         "topic": "iot/T20/telemetry",
         "qos": "1",
@@ -769,15 +769,15 @@
         "y": 120,
         "wires": [
             [
-                "b561ef264d2f4332",
-                "1e8be55c7aca6692"
+                "a5184cfe6d871069",
+                "4a07cee3f76e0658"
             ]
         ]
     },
     {
-        "id": "b561ef264d2f4332",
+        "id": "a5184cfe6d871069",
         "type": "debug",
-        "z": "b386ce1127326d39",
+        "z": "73f357618b2a3e7b",
         "name": "raw telemetry",
         "active": true,
         "tosidebar": true,
@@ -792,9 +792,9 @@
         "wires": []
     },
     {
-        "id": "b4a0edbd91737e14",
+        "id": "21682ac67ee99c0f",
         "type": "comment",
-        "z": "b386ce1127326d39",
+        "z": "73f357618b2a3e7b",
         "name": "TODO: telemetry -> gauge + chart",
         "info": "Add a function (or change) node that takes msg.payload.temp_c and sends it as msg.payload.\nWire it to a ui-gauge (group 'Device') and a ui-chart (group 'History').\nAdd at least one more value (pressure or knob).",
         "x": 380,
@@ -802,9 +802,9 @@
         "wires": []
     },
     {
-        "id": "cc4ca84963accbdf",
+        "id": "a08f587644c8bf36",
         "type": "mqtt in",
-        "z": "b386ce1127326d39",
+        "z": "73f357618b2a3e7b",
         "name": "status (Last Will)",
         "topic": "iot/T20/status",
         "qos": "1",
@@ -814,19 +814,19 @@
         "rap": true,
         "rh": 0,
         "inputs": 0,
-        "x": 90,
-        "y": 540,
+        "x": 80,
+        "y": 600,
         "wires": [
             [
-                "58467e36bc6f9a4f",
-                "a3c01bc8b16aea13"
+                "4becd011f48e4c06",
+                "c39950e94f22bba7"
             ]
         ]
     },
     {
-        "id": "58467e36bc6f9a4f",
+        "id": "4becd011f48e4c06",
         "type": "ui-text",
-        "z": "b386ce1127326d39",
+        "z": "73f357618b2a3e7b",
         "group": "a5f0c1d2e3b40013",
         "order": 1,
         "width": 6,
@@ -843,14 +843,14 @@
         "className": "",
         "value": "payload",
         "valueType": "msg",
-        "x": 340,
-        "y": 520,
+        "x": 330,
+        "y": 580,
         "wires": []
     },
     {
-        "id": "a3c01bc8b16aea13",
+        "id": "c39950e94f22bba7",
         "type": "function",
-        "z": "b386ce1127326d39",
+        "z": "73f357618b2a3e7b",
         "name": "offline detector (TODO)",
         "func": "// TODO (Node-RED): fire an alert when the device goes offline.\n// msg.payload is \"online\" or \"offline\" (topic iot/<TEAM_ID>/status).\n// 1. Remember the previous value with context.get('state') / context.set('state', ...).\n// 2. If the value CHANGED to \"offline\", return { payload: \"ALERT: device offline at <time>\" }.\n//    The notification node shows msg.payload on the dashboard.\n// 3. Otherwise return null (nothing is sent).\n// Optional: also return a message when it changes back to \"online\".\nvar oldState = context.get('state');\nvar currState = msg.payload;\ncontext.set('state', currState);\n\nif(currState === \"offline\" && oldState === \"online\")\n   return { payload: \"ALERT: device offline at \" + new Date().toLocaleString(\"en-US\", {timeZone: \"America/Los_Angeles\"}) };\n\nif(currState === \"online\" && oldState === \"offline\")\n    return { payload: \"Device is back online at \" + new Date().toLocaleString(\"en-US\", {timeZone: \"America/Los_Angeles\"}) };\n\nreturn null;\n",
         "outputs": 1,
@@ -859,20 +859,20 @@
         "initialize": "",
         "finalize": "",
         "libs": [],
-        "x": 340,
-        "y": 580,
+        "x": 330,
+        "y": 640,
         "wires": [
             [
-                "a08d9ca1414b3945",
-                "593eb8bdcd717692",
-                "077e3e12a924e992"
+                "2e39654fd46971a6",
+                "b083f244b18dbbaa",
+                "8d7b889a85dd4f02"
             ]
         ]
     },
     {
-        "id": "a08d9ca1414b3945",
+        "id": "2e39654fd46971a6",
         "type": "ui-notification",
-        "z": "b386ce1127326d39",
+        "z": "73f357618b2a3e7b",
         "ui": "a5f0c1d2e3b40010",
         "position": "top right",
         "colorDefault": false,
@@ -888,15 +888,15 @@
         "className": "",
         "name": "Offline alert (stays until dismissed)",
         "x": 620,
-        "y": 560,
+        "y": 580,
         "wires": [
             []
         ]
     },
     {
-        "id": "593eb8bdcd717692",
+        "id": "b083f244b18dbbaa",
         "type": "debug",
-        "z": "b386ce1127326d39",
+        "z": "73f357618b2a3e7b",
         "name": "alerts",
         "active": true,
         "tosidebar": true,
@@ -907,23 +907,23 @@
         "statusVal": "",
         "statusType": "auto",
         "x": 590,
-        "y": 620,
+        "y": 640,
         "wires": []
     },
     {
-        "id": "5f50b02a14b3838e",
+        "id": "463daaaf2ec149af",
         "type": "comment",
-        "z": "b386ce1127326d39",
+        "z": "73f357618b2a3e7b",
         "name": "Optional: email alert",
         "info": "Install node-red-node-email (Menu > Manage palette), add an 'e-mail' output node, and wire it after 'offline detector'. Use an app password, never your UCI password. Not required for the rubric.",
-        "x": 340,
-        "y": 660,
+        "x": 330,
+        "y": 720,
         "wires": []
     },
     {
-        "id": "5c87854a5ffc3c2b",
+        "id": "d30d5c040dd1dcbc",
         "type": "ui-gauge",
-        "z": "b386ce1127326d39",
+        "z": "73f357618b2a3e7b",
         "name": "Distance gauge",
         "group": "a5f0c1d2e3b40013",
         "order": 5,
@@ -975,12 +975,12 @@
         ]
     },
     {
-        "id": "491236cfaca81282",
+        "id": "36727f599ef5a8dd",
         "type": "ui-chart",
-        "z": "b386ce1127326d39",
+        "z": "73f357618b2a3e7b",
         "group": "dd0f04f7ae2abdc7",
         "name": "Classification history",
-        "label": "Trash Probability History",
+        "label": "Classification Confidence",
         "order": 1,
         "chartType": "line",
         "category": "topic",
@@ -1002,16 +1002,16 @@
         "action": "append",
         "stackSeries": false,
         "pointShape": "circle",
-        "pointRadius": 4,
+        "pointRadius": "5",
         "showLegend": true,
         "removeOlder": 1,
         "removeOlderUnit": "3600",
         "removeOlderPoints": "",
         "colors": [
-            "#0095ff",
-            "#ff0000",
+            "#ff0033",
+            "#06ea2c",
             "#ff7f0e",
-            "#2ca02c",
+            "#0717f2",
             "#a347e1",
             "#d62728",
             "#ff9896",
@@ -1037,9 +1037,9 @@
         ]
     },
     {
-        "id": "0e2728ab3dc43ea0",
+        "id": "b24e63fe09986b68",
         "type": "ui-gauge",
-        "z": "b386ce1127326d39",
+        "z": "73f357618b2a3e7b",
         "name": "Trash probability gauge",
         "group": "a5f0c1d2e3b40014",
         "order": 1,
@@ -1091,9 +1091,9 @@
         ]
     },
     {
-        "id": "077e3e12a924e992",
+        "id": "8d7b889a85dd4f02",
         "type": "e-mail",
-        "z": "b386ce1127326d39",
+        "z": "73f357618b2a3e7b",
         "server": "smtp.gmail.com",
         "port": "465",
         "authtype": "BASIC",
@@ -1104,13 +1104,13 @@
         "name": "quangdt1@uci.edu",
         "dname": "",
         "x": 630,
-        "y": 680,
+        "y": 700,
         "wires": []
     },
     {
-        "id": "89957b784dd9aad7",
+        "id": "9057910c7e582614",
         "type": "ui-gauge",
-        "z": "b386ce1127326d39",
+        "z": "73f357618b2a3e7b",
         "name": "WiFi RSSI gauge",
         "group": "a5f0c1d2e3b40013",
         "order": 4,
@@ -1162,11 +1162,11 @@
         ]
     },
     {
-        "id": "fdcfea661d646b3c",
+        "id": "eaefe2387614a1dd",
         "type": "ui-text",
-        "z": "b386ce1127326d39",
+        "z": "73f357618b2a3e7b",
         "group": "a5f0c1d2e3b40014",
-        "order": 2,
+        "order": 3,
         "width": 6,
         "height": 1,
         "name": "Classification text",
@@ -1186,9 +1186,9 @@
         "wires": []
     },
     {
-        "id": "22d6d89f930bf8cc",
+        "id": "b6e9ac4a8011eea8",
         "type": "ui-text",
-        "z": "b386ce1127326d39",
+        "z": "73f357618b2a3e7b",
         "group": "a5f0c1d2e3b40013",
         "order": 2,
         "width": 6,
@@ -1210,9 +1210,9 @@
         "wires": []
     },
     {
-        "id": "bee620546a87a59c",
+        "id": "9c2b4949888acd86",
         "type": "ui-text",
-        "z": "b386ce1127326d39",
+        "z": "73f357618b2a3e7b",
         "group": "a5f0c1d2e3b40013",
         "order": 3,
         "width": 6,
@@ -1234,12 +1234,12 @@
         "wires": []
     },
     {
-        "id": "1e8be55c7aca6692",
+        "id": "4a07cee3f76e0658",
         "type": "function",
-        "z": "b386ce1127326d39",
+        "z": "73f357618b2a3e7b",
         "name": "Smart Bin Data Processing",
-        "func": "// Smart Bin telemetry -> the dashboard widgets: one output per widget, wired in this\n// order; null leaves that widget as it is.\n// The firmware sends \"event\": heartbeat, item_detected, classification_complete,\n// item_removed or manual. Only a classification_complete with a real class is a\n// prediction; a failed one has classification \"unknown\" and \"classify_error\"\n// (NOT_READY, CAMERA_ERROR, NO_FRAME, FAILED or DISABLED, plus \"classify_error_detail\"\n// for NOT_READY). The prediction widgets update on predictions only, so they keep the\n// last one across heartbeats and item_removed. Messages without \"event\" (firmware\n// before 2026-11-13) never update them.\nconst d = msg.payload;\n\n// Validate incoming telemetry\nif (!d || typeof d !== \"object\") {\n    return null;\n}\n\nconst at = new Date().toLocaleTimeString(\"en-US\", { timeZone: \"America/Los_Angeles\" });\nconst prob = Number(d.trash_probability);\nconst classified = d.event === \"classification_complete\";\nconst isPrediction = classified &&\n    typeof d.classification === \"string\" &&\n    d.classification !== \"unknown\" &&\n    Number.isFinite(prob);\n\n// Classification text: the last prediction and when it came, or why the last\n// classification gave none.\nlet classificationText = null;\nif (isPrediction) {\n    classificationText = d.classification + \", at \" + at;\n} else if (classified) {\n    const why = (d.classify_error || \"no class\") +\n        (d.classify_error_detail ? \": \" + d.classify_error_detail : \"\");\n    classificationText = \"no prediction (\" + why + \"), at \" + at;\n}\n\n// distance_cm is -1 when nothing is in range: no reading, not a distance.\nconst dist = Number(d.distance_cm);\nconst hasDistance = Number.isFinite(dist) && dist >= 0;\nconst rssi = Number(d.rssi);\n\nconst outputs = [\n    // 1. Distance gauge: real readings only\n    hasDistance ? { payload: dist } : null,\n\n    // 2. Trash probability (%): predictions only\n    isPrediction ? { payload: prob * 100 } : null,\n\n    // 3. Classification\n    classificationText === null ? null : { payload: classificationText },\n\n    // 4. Item detection\n    { payload: d.item_detected ? \"YES\" : \"NO\" },\n\n    // 5. LED\n    { payload: d.led_on ? \"ON\" : \"OFF\" },\n\n    // 6. WiFi RSSI (dBm, negative)\n    Number.isFinite(rssi) ? { payload: rssi } : null,\n\n    // 7. Classification history: one point per prediction, all in one series\n    //    (the chart's series is msg.topic)\n    isPrediction ? {\n        topic: \"Trash probability\",\n        payload: prob * 100,\n        timestamp: Date.now()\n    } : null,\n\n    // 8. Distance text: the reading, or that there is none\n    { payload: hasDistance ? dist.toFixed(1) + \" cm\" : \"no reading (nothing in range)\" }\n];\n\nreturn outputs;\n",
-        "outputs": 8,
+        "func": "// Smart Bin telemetry -> the dashboard widgets: one output per widget, wired in this\n// order; null leaves that widget as it is.\n// The firmware sends \"event\": heartbeat, item_detected, classification_complete,\n// item_removed or manual. Only a classification_complete with a real class is a\n// prediction; a failed one has classification \"unknown\" and \"classify_error\"\n// (NOT_READY, CAMERA_ERROR, NO_FRAME, FAILED or DISABLED, plus \"classify_error_detail\"\n// for NOT_READY). The prediction widgets update on predictions only, so they keep the\n// last one across heartbeats and item_removed. Messages without \"event\" (firmware\n// before 2026-11-13) never update them.\nconst d = msg.payload;\n\n// Validate incoming telemetry\nif (!d || typeof d !== \"object\") {\n    return null;\n}\n\nconst at = new Date().toLocaleTimeString(\"en-US\", { timeZone: \"America/Los_Angeles\" });\nconst prob = Number(d.trash_probability);\nconst classified = d.event === \"classification_complete\";\nconst isPrediction =\n    classified &&\n    typeof d.classification === \"string\" &&\n    d.classification !== \"unknown\" &&\n    Number.isFinite(prob) &&\n    prob >= 0 &&\n    prob <= 1;\n\n// Convert the single model output into two probabilities.\nconst trashProbability = prob * 100;\nconst recyclableProbability = 100 - trashProbability;\n\nconst isTrash = prob >= 0.5;\n\n// Classification text: the last prediction and when it came, or why the last\n// classification gave none.\nlet classificationText = null;\nif (isPrediction) {\n    const confidence = isTrash ? trashProbability : recyclableProbability;\n\n    classificationText =\n        (isTrash ? \"TRASH\" : \"BOTTLE / CAN\") +\n        \" (Confidence: \" + confidence.toFixed(1) +\n        \"%), at \" + at;\n} else if (classified) {\n    classificationText =\n        \"No prediction (\" +\n        (d.classify_error || \"unknown error\") +\n        \"), at \" + at;\n}\n\n// distance_cm is -1 when nothing is in range: no reading, not a distance.\nconst dist = Number(d.distance_cm);\nconst hasDistance = Number.isFinite(dist) && dist >= 0;\nconst rssi = Number(d.rssi);\n\nconst outputs = [\n    // 1. Distance gauge: real readings only\n    hasDistance ? { payload: dist } : null,\n\n    // 2. Trash probability tank\n    isPrediction ? { payload: trashProbability } : null,\n\n    // 3. Recyclable probability tank (%)\n    isPrediction ? { payload: recyclableProbability } : null,\n\n    // 4. Classification\n    classificationText !== null ? { payload: classificationText } : null,\n\n    // 5. Item detection\n    { payload: d.item_detected ? \"YES\" : \"NO\" },\n\n    // 6. LED\n    { payload: d.led_on ? \"ON\" : \"OFF\" },\n\n    // 7. WiFi RSSI (dBm, negative)\n    Number.isFinite(rssi) ? { payload: rssi } : null,\n\n    // 8. Classification history: one point per prediction, all in one series\n    //    (the chart's series is msg.topic)\n    isPrediction\n        ? {\n            topic: isTrash ? \"Trash\" : \"Bottle / Can\",\n            payload: isTrash ? trashProbability : recyclableProbability,\n            timestamp: Date.now()\n        }\n        : null,\n\n    // 9. Distance text: the reading, or that there is none\n    { payload: hasDistance ? dist.toFixed(1) + \" cm\" : \"no reading (nothing in range)\" }\n];\n\nreturn outputs;\n",
+        "outputs": 9,
         "timeout": 0,
         "noerr": 0,
         "initialize": "",
@@ -1249,35 +1249,38 @@
         "y": 280,
         "wires": [
             [
-                "5c87854a5ffc3c2b"
+                "d30d5c040dd1dcbc"
             ],
             [
-                "0e2728ab3dc43ea0"
+                "b24e63fe09986b68"
             ],
             [
-                "fdcfea661d646b3c"
+                "9ee17df0d77644a0"
             ],
             [
-                "22d6d89f930bf8cc"
+                "eaefe2387614a1dd"
             ],
             [
-                "bee620546a87a59c"
+                "b6e9ac4a8011eea8"
             ],
             [
-                "89957b784dd9aad7"
+                "9c2b4949888acd86"
             ],
             [
-                "491236cfaca81282"
+                "9057910c7e582614"
             ],
             [
-                "6232bc827f310a21"
+                "36727f599ef5a8dd"
+            ],
+            [
+                "29290478f8ccd236"
             ]
         ]
     },
     {
-        "id": "6232bc827f310a21",
+        "id": "29290478f8ccd236",
         "type": "ui-text",
-        "z": "b386ce1127326d39",
+        "z": "73f357618b2a3e7b",
         "group": "a5f0c1d2e3b40013",
         "order": 6,
         "width": 6,
@@ -1294,14 +1297,14 @@
         "className": "",
         "value": "payload",
         "valueType": "msg",
-        "x": 870,
-        "y": 120,
+        "x": 630,
+        "y": 540,
         "wires": []
     },
     {
-        "id": "afd0766c961758b1",
+        "id": "f8116f90232f6375",
         "type": "inject",
-        "z": "b386ce1127326d39",
+        "z": "73f357618b2a3e7b",
         "name": "Test: fake prediction",
         "props": [
             {
@@ -1317,20 +1320,20 @@
         "once": false,
         "onceDelay": 0.1,
         "topic": "iot/T20/telemetry",
-        "payload": "{\"seq\":0,\"distance_cm\":8.5,\"item_detected\":true,\"led_on\":false,\"rssi\":-61,\"uptime_s\":120,\"classification\":\"trash\",\"trash_probability\":0.8828,\"event\":\"classification_complete\"}",
+        "payload": "{\"seq\":0,\"distance_cm\":8.5,\"item_detected\":true,\"led_on\":false,\"rssi\":-61,\"uptime_s\":120,\"classification\":\"bottle/can\",\"trash_probability\":0.4528,\"event\":\"classification_complete\"}",
         "payloadType": "json",
         "x": 150,
         "y": 360,
         "wires": [
             [
-                "1e8be55c7aca6692"
+                "4a07cee3f76e0658"
             ]
         ]
     },
     {
-        "id": "42cf99017986738c",
+        "id": "67be32f6e3c45f37",
         "type": "inject",
-        "z": "b386ce1127326d39",
+        "z": "73f357618b2a3e7b",
         "name": "Test: failed classification",
         "props": [
             {
@@ -1352,14 +1355,14 @@
         "y": 400,
         "wires": [
             [
-                "1e8be55c7aca6692"
+                "4a07cee3f76e0658"
             ]
         ]
     },
     {
-        "id": "d939149529652e34",
+        "id": "644edfb7ce650566",
         "type": "inject",
-        "z": "b386ce1127326d39",
+        "z": "73f357618b2a3e7b",
         "name": "Test: item removed",
         "props": [
             {
@@ -1381,12 +1384,66 @@
         "y": 440,
         "wires": [
             [
-                "1e8be55c7aca6692"
+                "4a07cee3f76e0658"
             ]
         ]
     },
     {
-        "id": "9505e6aa53ae0a7d",
+        "id": "9ee17df0d77644a0",
+        "type": "ui-gauge",
+        "z": "73f357618b2a3e7b",
+        "name": "Recyclable probability gauge",
+        "group": "a5f0c1d2e3b40014",
+        "order": 2,
+        "value": "payload",
+        "valueType": "msg",
+        "width": 3,
+        "height": "5",
+        "gtype": "gauge-tank",
+        "gstyle": "needle",
+        "title": "Bottle / Can Probability",
+        "alwaysShowTitle": false,
+        "floatingTitlePosition": "top-left",
+        "units": "%",
+        "icon": "",
+        "prefix": "",
+        "suffix": "",
+        "segments": [
+            {
+                "from": "0",
+                "color": "#ec092b",
+                "text": "",
+                "textType": "label"
+            },
+            {
+                "from": "4",
+                "color": "#ffc800",
+                "text": "",
+                "textType": "label"
+            },
+            {
+                "from": "7",
+                "color": "#5dea53",
+                "text": "",
+                "textType": "label"
+            }
+        ],
+        "min": 0,
+        "max": "100",
+        "sizeThickness": 16,
+        "sizeGap": 4,
+        "sizeKeyThickness": 8,
+        "styleRounded": true,
+        "styleGlow": false,
+        "className": "",
+        "x": 900,
+        "y": 180,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "0872c40ac54962b5",
         "type": "global-config",
         "env": [],
         "modules": {
