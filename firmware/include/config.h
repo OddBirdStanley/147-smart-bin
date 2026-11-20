@@ -241,11 +241,11 @@
 /* ---- Ultrasonic sensor and LED ---- */
 
 #ifndef SMARTBIN_PIN_US_TRIG
-#define SMARTBIN_PIN_US_TRIG 26
+#define SMARTBIN_PIN_US_TRIG 14
 #endif
 
 #ifndef SMARTBIN_PIN_US_ECHO
-#define SMARTBIN_PIN_US_ECHO 27
+#define SMARTBIN_PIN_US_ECHO 12
 #endif
 
 #ifndef SMARTBIN_PIN_LED
@@ -254,5 +254,31 @@
 
 // Item detection threshold in centimeters
 #ifndef SMARTBIN_DETECT_DISTANCE_CM
-#define SMARTBIN_DETECT_DISTANCE_CM 15
+#define SMARTBIN_DETECT_DISTANCE_CM 12
+#endif
+
+/* ---- Servo motor ---------------------------------------------------- */
+
+#ifndef SMARTBIN_SERVO_ENABLE
+#define SMARTBIN_SERVO_ENABLE 1
+#endif
+
+#ifndef SMARTBIN_PIN_SERVO
+#define SMARTBIN_PIN_SERVO 26
+#endif
+
+#ifndef SMARTBIN_SERVO_CENTER
+#define SMARTBIN_SERVO_CENTER 110
+#endif
+
+#ifndef SMARTBIN_SERVO_LEFT
+#define SMARTBIN_SERVO_LEFT 50
+#endif
+
+#ifndef SMARTBIN_SERVO_RIGHT
+#define SMARTBIN_SERVO_RIGHT 140
+#endif
+
+#ifndef SMARTBIN_SERVO_HOLD_MS
+#define SMARTBIN_SERVO_HOLD_MS 1000
 #endif

@@ -34,6 +34,9 @@
 #include "ultrasonic.h"
 #include "iot_common.h"
 #include "iot_provision.h"
+#if SMARTBIN_SERVO_ENABLE
+#include <ESP32Servo.h>
+#endif
 
 /* With verification on and include/mqtt_ca.h present, the broker's CA is
  * added to ArduinoBearSSL's built-in roots (firmware/README.md "Cloud (MQTT
@@ -855,6 +858,15 @@ enum BinState {
 
 BinState s_binState = WAITING_FOR_ITEM;
 
+// Servo motor control
+#if SMARTBIN_SERVO_ENABLE
+Servo smartbinServo;
+
+bool s_servoReady = false;
+bool s_servoActive = false;
+uint32_t s_servoReturnAt = 0;
+#endif
+
 constexpr uint32_t kSensorIntervalMs = 100;
 constexpr uint32_t kLedSettleMs = 300;
 constexpr uint32_t kRemovalIntervalMs = 300;
@@ -867,6 +879,87 @@ int s_detectionCount = 0;
 
 // Detecting the same item 2 times to prevent false trigger by debouncing technique
 constexpr int kRequiredDetections = 2;
+
+// Initialize servo motor
+void servoInit()
+{
+#if SMARTBIN_SERVO_ENABLE
+
+    smartbinServo.setPeriodHertz(50);
+
+    smartbinServo.attach(
+        SMARTBIN_PIN_SERVO,
+        500,
+        2400
+    );
+
+    smartbinServo.write(SMARTBIN_SERVO_CENTER);
+
+    s_servoReady = true;
+    s_servoActive = false;
+
+    Serial.println("servo: initialized at center position");
+
+#endif
+}
+
+// Move servo based on classification
+void servoSortItem(bool isTrash)
+{
+#if SMARTBIN_SERVO_ENABLE
+
+    if (!s_servoReady) {
+        return;
+    }
+
+    if (s_servoActive) {
+        return;
+    }
+
+    if (isTrash) {
+
+        Serial.println("servo: sorting TRASH - turning LEFT");
+
+        smartbinServo.write(SMARTBIN_SERVO_LEFT);
+
+    }
+    else {
+
+        Serial.println("servo: sorting RECYCLABLE - turning RIGHT");
+
+        smartbinServo.write(SMARTBIN_SERVO_RIGHT);
+
+    }
+
+    s_servoActive = true;
+
+    s_servoReturnAt = millis() + SMARTBIN_SERVO_HOLD_MS;
+
+#endif
+}
+
+
+// Return servo to center without blocking loop()
+void servoUpdate()
+{
+#if SMARTBIN_SERVO_ENABLE
+
+    if (!s_servoActive) {
+        return;
+    }
+
+    if ((int32_t)(millis() - s_servoReturnAt) >= 0) {
+
+        smartbinServo.write(SMARTBIN_SERVO_CENTER);
+
+        s_servoActive = false;
+
+        Serial.println("servo: returned to center");
+
+    }
+
+#endif
+}
 
 void updateSmartBin()
 {
@@ -951,6 +1044,14 @@ void updateSmartBin()
 
                 telemetryClassifyError = nullptr;
                 telemetryClassifyErrorDetail = nullptr;
+
+                // Activate servo based on AI classification
+                servoSortItem(result.trash);
+
+                Serial.printf(
+                    "SORTING: %s\n",
+                    result.trash ? "LEFT (TRASH)" : "RIGHT (RECYCLABLE)"
+                );
 
                 Serial.printf(
                     "RESULT: %s (probability: %.4f)\n",
@@ -1057,9 +1158,15 @@ void setup()
                   ESP.getChipModel());
     logHeap("at boot");
 
-    // Initialize LED and Ultrasonic sensor
+    // Initialize LED, Ultrasonic sensor and Servo
     ledInit();
     ultrasonicStart();
+
+    #if SMARTBIN_SERVO_ENABLE
+    servoInit();
+    #else
+    Serial.println("servo: disabled");
+    #endif
 
     /* Hold the camera's CS high before the SPI pins come alive. */
     pinMode(SMARTBIN_PIN_CAM_CS, OUTPUT);
@@ -1179,6 +1286,9 @@ void loop()
 
         printMemory("PERIODIC CHECK");
     }
+
+    // Update servo position without blocking
+    servoUpdate();
 
     updateSmartBin();
 
