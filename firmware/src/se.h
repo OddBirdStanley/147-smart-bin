@@ -26,3 +26,5 @@ void seProbe();
 
 /* The probe result; present is false before seProbe() or when nothing answered. */
 const SeInfo &seInfo();
+
+bool seSigningInit();

@@ -254,6 +254,44 @@ void seProbe()
     }
 }
 
+bool seSigningInit()
+{
+    const SeInfo &info = seInfo();
+
+    // The chip must have been successfully detected.
+    if (!info.present) {
+        Serial.println("se: signing init failed: chip not present");
+        return false;
+    }
+
+    // Only support the ATECC608 family.
+    if (info.revision[2] != SE_REV_FAMILY_ATECC608) {
+        Serial.println("se: signing init failed: unsupported device");
+        return false;
+    }
+
+    // Signing requires a locked configuration.
+    if (!info.config_locked) {
+        Serial.println("se: signing init failed: config zone is unlocked");
+        return false;
+    }
+
+    // A valid device identity should be available.
+    if (!se_serial_looks_valid(info.serial)) {
+        Serial.println("se: signing init failed: invalid serial number");
+        return false;
+    }
+
+    Serial.printf(
+        "se: signing initialization checks passed "
+        "(address 0x%02x, variant %s)\n",
+        info.i2c_addr,
+        info.variant
+    );
+
+    return true;
+}
+
 const SeInfo &seInfo()
 {
     return s_info;

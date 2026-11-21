@@ -12,10 +12,13 @@
 #include <ESPmDNS.h>
 #include <SPI.h>
 #include <WiFi.h>
+//#include <WiFiClientSecure.h>
 #include <ArduinoBearSSL.h>
 #include <PubSubClient.h>
 #include <Preferences.h>
 #include <Wire.h>
+#include <SparkFun_ATECCX08a_Arduino_Library.h>
+#include <mbedtls/md.h>
 #include <esp_heap_caps.h>
 #include <esp_mac.h>
 #include <esp_timer.h>
@@ -104,6 +107,127 @@ constexpr uint32_t BACKOFF_MAX_MS   = 30000;   // ... doubling up to 30 s
 constexpr uint32_t TLS_CONNECT_TIMEOUT_MS = 10000; // cap on TLS handshake + CONNACK (TCP has its own 3 s)
 // The clock counts as set from 2026-01-01 00:00 UTC; before SNTP answers it is near 1970.
 constexpr time_t   CLOCK_VALID_FROM = 1767225600;
+
+// ATECC secure-element state gloval variables
+ATECCX08A atecc;
+
+bool eccSigning = false;
+
+uint8_t devicePubKey[64];
+
+uint32_t sigOk = 0;
+uint32_t sigFail = 0;
+
+const String TOPIC_SIG = String("iot/") + TEAM_ID + "/telemetry/sig";
+const String TOPIC_PUBKEY = String("iot/") + TEAM_ID + "/pubkey";
+
+// New read-only ATECC608A diagnostic information
+const SeInfo* secureElementInfo = nullptr;
+bool secureElementDetected = false;
+bool secureElementProvisioned = false;
+
+// Helper function for secure-element state
+void toHex(const uint8_t* data, size_t len, char* out)
+{
+    static const char* digits = "0123456789abcdef";
+
+    for (size_t i = 0; i < len; i++) {
+        out[2 * i]     = digits[data[i] >> 4];
+        out[2 * i + 1] = digits[data[i] & 0x0F];
+    }
+
+    out[2 * len] = '\0';
+}
+
+// ============================================================================================
+// Part C: device key on the ATECC608A (read-only use, never lock anything)
+// ============================================================================================
+
+void initSecureElement() {
+  if (!atecc.begin(IoTPins::ATECC608A_ADDR, Wire, Serial)) {
+    Serial.println("ATECC608A not found at 0x60 (check the Qwiic cable). Continuing without signing.");
+    return;
+  }
+
+  // TODO 3: read the configuration zone (a READ, it changes nothing) with
+  //         atecc.readConfigZone(false), then check atecc.configLockStatus and
+  //         atecc.dataOTPLockStatus. If either is false, print exactly
+  //         "ATECC608A NOT PROVISIONED — ask a TA (do not lock it yourself)" and return.
+  //         NEVER call writeConfigSparkFun(), lockConfig(), lockDataAndOTP(), lockDataSlot0(),
+  //         lock() or createNewKeyPair(): locking is permanent and the kit is reused.
+  //         Also print the serial number (atecc.serialNumber, SERIAL_NUMBER_SIZE bytes, use toHex)
+  //         and the three lock flags (configLockStatus, dataOTPLockStatus, slot0LockStatus).
+  //         Replace the two placeholder lines below.
+  if (atecc.readConfigZone(false)) {
+    if (!atecc.configLockStatus || !atecc.dataOTPLockStatus) {
+      Serial.println("ATECC608A NOT PROVISIONED — ask a TA (do not lock it yourself)");
+      return;
+    }
+    else {
+      char out[2 * SERIAL_NUMBER_SIZE + 1];
+      toHex(atecc.serialNumber, SERIAL_NUMBER_SIZE, out);
+      Serial.printf("ATECC608A serial %s\n   config zone locked: %s  data/OTP locked   : %s  slot 0 locked     : %s. \n", out, atecc.configLockStatus ? "yes" : "no", atecc.dataOTPLockStatus ? "yes" : "no", atecc.slot0LockStatus ? "yes" : "no");
+    }
+  }
+  else {
+        Serial.println("ATECC608A: failed to read configuration zone");
+        return;
+  }
+
+  // TODO 4: read the public key that matches the private key in slot 0 with
+  //         atecc.generatePublicKey(0, false). It lands in atecc.publicKey64Bytes (X||Y).
+  //         Copy it to devicePubKey, print it as hex, and set eccSigning = true.
+  //         (generatePublicKey computes the public half; the private key never leaves the chip.)
+  if (atecc.generatePublicKey(0, false)) {
+
+      memcpy(devicePubKey, atecc.publicKey64Bytes, 64);
+
+      eccSigning = true;
+
+      char hex[129];
+
+      toHex(devicePubKey, 64, hex);
+
+      Serial.printf(
+          "ATECC608A public key (X||Y):\n%s\n",
+          hex
+      );
+  }
+  
+
+}
+
+// The signing function for ATECC
+bool signPayload(const char* payload, char* sigHex)
+{
+    uint8_t digest[32] = {};
+
+    const mbedtls_md_info_t* md =
+        mbedtls_md_info_from_type(MBEDTLS_MD_SHA256);
+
+    if (md == nullptr) {
+        return false;
+    }
+
+    // Hash the exact JSON payload using SHA-256.
+    if (mbedtls_md(
+            md,
+            (const unsigned char*)payload,
+            strlen(payload),
+            digest) != 0) {
+        return false;
+    }
+
+    // Sign the digest using the private key in ATECC608A slot 0.
+    if (!atecc.createSignature(digest, 0)) {
+        return false;
+    }
+
+    // Convert the 64-byte r||s signature into 128 hexadecimal characters.
+    toHex(atecc.signature, 64, sigHex);
+
+    return true;
+}
 
 // TODO 6 (part 1): choose the publish period and JUSTIFY it in this comment (or your README).
 //   Think about: how fast does your published data really change? How many messages per day
@@ -495,8 +619,26 @@ bool mqttConnect() {
   const unsigned long ms = millis() - start;
 
   if (ok) {
-    mqtt.publish(TOPIC_STATUS.c_str(), "online", true);
-    Serial.printf("MQTT: connected in %lu ms\n", ms);
+
+      mqtt.publish(TOPIC_STATUS.c_str(), "online", true);
+
+      // Publish the device public key for signature verification.
+      if (eccSigning) {
+
+          char hex[129];
+
+          toHex(devicePubKey, 64, hex);
+
+          mqtt.publish(
+              TOPIC_PUBKEY.c_str(),
+              hex,
+              true
+          );
+
+          Serial.println("ATECC608A public key published");
+      }
+
+      Serial.printf("MQTT: connected in %lu ms\n", ms);
   } else {
     Serial.printf("MQTT: connect failed after %lu ms: %s\n", ms, mqttStateText(mqtt.state()));
     if (!tcp.tcpUp) {
@@ -521,6 +663,7 @@ bool mqttConnect() {
 }
 
 // Called every pass of loop(). Never blocks for long, except inside one connect attempt.
+/*
 void maintainWiFi() {
   static uint32_t lastBegin = 0;
   static bool started = false, wasUp = false;
@@ -536,6 +679,7 @@ void maintainWiFi() {
     WiFi.begin(creds.wifiSsid.c_str(), creds.wifiPass.c_str());
   }
 }
+*/
 
 void maintainMqtt() {
   static bool wasConnected = false;
@@ -648,9 +792,53 @@ bool publishTelemetry(const char *event) {
   }
 
   if (mqtt.publish(TOPIC_TELEMETRY.c_str(), buf, false)) {
-    Serial.printf("PUB %s %s\n",TOPIC_TELEMETRY.c_str(), buf);
-    
-    return true;
+
+      Serial.printf(
+          "PUB %s %s\n",
+          TOPIC_TELEMETRY.c_str(),
+          buf
+      );
+
+      // Lab 6: digitally sign the telemetry.
+      if (eccSigning) {
+
+          char sigHex[129];
+
+          if (signPayload(buf, sigHex)) {
+
+              char sigMsg[200];
+
+              snprintf(
+                  sigMsg,
+                  sizeof(sigMsg),
+                  "{\"seq\":%lu,\"alg\":\"ES256\",\"sig\":\"%s\"}",
+                  (unsigned long)seqNo,
+                  sigHex
+              );
+
+              if (mqtt.publish(TOPIC_SIG.c_str(), sigMsg, false)) {
+
+                  sigOk++;
+
+                  Serial.printf(
+                      "SIG: published signature for seq %lu\n",
+                      (unsigned long)seqNo
+                  );
+
+              }
+              else {
+                  sigFail++;
+                  Serial.println("SIG: MQTT signature publish failed");
+              }
+
+          }
+          else {
+              sigFail++;
+              Serial.println("SIG: ATECC608A signing failed");
+          }
+      }
+
+      return true;
   }
 
   return false;
@@ -678,7 +866,7 @@ void publishEvent(const char* eventName)
 // ============================================================================================
 
 void printHelp() {
-  Serial.println("Commands: HELP | STATUS | PUB (publish now) | PROVISION | FORGET");
+  Serial.println("Commands: HELP | STATUS | PUB | PUBKEY | PROVISION | FORGET");
 }
 
 void printStatus() {
@@ -689,6 +877,31 @@ void printStatus() {
   Serial.print("  published ok/failed: "); Serial.print(pubOk); Serial.print("/"); Serial.print(pubFail);
   Serial.print("  reconnects: "); Serial.println(reconnects);
   Serial.print("  period: "); Serial.print(PERIOD_MS); Serial.println(" ms");
+  Serial.println();
+  Serial.println("=== Secure Element Status ===");
+
+  Serial.print("ATECC608A detected: ");
+  Serial.println(secureElementDetected ? "YES" : "NO");
+
+  Serial.print("ATECC608A provisioned: ");
+  Serial.println(secureElementProvisioned ? "YES" : "NO");
+
+  if (secureElementInfo && secureElementInfo->present) {
+
+      Serial.print("ATECC608A variant: ");
+      Serial.println(secureElementInfo->variant);
+
+      Serial.print("ATECC608A address: 0x");
+      Serial.println(secureElementInfo->i2c_addr, HEX);
+  }
+
+  Serial.print("ATECC signing: ");
+  Serial.println(eccSigning ? "ENABLED" : "DISABLED");
+
+  Serial.print("  Signatures successful/failed: ");
+  Serial.print(sigOk);
+  Serial.print("/");
+  Serial.println(sigFail);
 }
 
 // A clean DISCONNECT tells the broker "I left on purpose", so it does NOT send the Last Will.
@@ -713,6 +926,21 @@ void handleCommand(String line) {
   }
   if (line == "FORGET") { goOfflineCleanly(); forgetCredentials(); Serial.println("Rebooting..."); ESP.restart(); return; }
   if (line == "PROVISION") { goOfflineCleanly(); runProvisioning(); Serial.println("Rebooting..."); ESP.restart(); return; }
+  if (line == "PUBKEY") {
+
+      if (!eccSigning) {
+          Serial.println("ERR ATECC608A signing unavailable");
+          return;
+      }
+
+      char hex[129];
+
+      toHex(devicePubKey, 64, hex);
+
+      Serial.println(hex);
+
+      return;
+  }
   Serial.println("ERR unknown command. Type HELP");
 }
 
@@ -1158,6 +1386,51 @@ void setup()
                   ESP.getChipModel());
     logHeap("at boot");
 
+    iotStartSerial("Lab 6: Harden It");
+
+    iotInitI2C();
+
+    // NEW: Read-only ATECC608A identification and configuration check
+    Serial.println();
+    Serial.println("=== ATECC608A Security Probe ===");
+
+    seProbe();
+
+    secureElementInfo = &seInfo();
+
+    if (secureElementInfo->present) {
+
+        secureElementDetected = true;
+
+        Serial.println("ATECC608A detected.");
+
+        Serial.print("I2C Address: 0x");
+        Serial.println(secureElementInfo->i2c_addr, HEX);
+
+        Serial.print("Variant: ");
+        Serial.println(secureElementInfo->variant);
+
+        secureElementProvisioned =
+            secureElementInfo->config_locked &&
+            secureElementInfo->data_locked;
+
+        if (secureElementProvisioned) {
+            Serial.println("ATECC608A configuration and data zones are locked.");
+        }
+        else {
+            Serial.println(
+                "ATECC608A NOT PROVISIONED — ask a TA (do not lock it yourself)"
+            );
+        }
+    }
+    else {
+        Serial.println("ATECC608A not detected.");
+    }
+
+    iotInitSPI();
+
+    initSecureElement();
+
     // Initialize LED, Ultrasonic sensor and Servo
     ledInit();
     ultrasonicStart();
@@ -1175,9 +1448,31 @@ void setup()
     Wire.begin(SMARTBIN_PIN_I2C_SDA, SMARTBIN_PIN_I2C_SCL, SMARTBIN_I2C_FREQ_HZ);
 
 #if SMARTBIN_SE_ENABLE
+
     seProbe(); /* before the capture task starts using the I2C bus */
+
+    const SeInfo &info = seInfo();
+
+    if (info.present &&
+        info.config_locked &&
+        info.data_locked) {
+
+        eccSigning = seSigningInit();
+
+        if (eccSigning) {
+            Serial.println("ATECC608A: signing initialized");
+        }
+    }
+    else {
+        Serial.println(
+            "ATECC608A NOT PROVISIONED — ask a TA (do not lock it yourself)"
+        );
+    }
+
 #else
+
     Serial.println("se: secure element support not built in");
+
 #endif
 
     if (!framesStart()) {

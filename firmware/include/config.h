@@ -71,7 +71,7 @@
  * be in date, and name the broker host; no connection is tried until SNTP
  * has set the clock. firmware/README.md "Cloud (MQTT over TLS)". */
 #ifndef SMARTBIN_MQTT_TLS_VERIFY
-#define SMARTBIN_MQTT_TLS_VERIFY 0
+#define SMARTBIN_MQTT_TLS_VERIFY 1
 #endif
 /* SNTP servers, started once WiFi is up. The clock matters only with
  * SMARTBIN_MQTT_TLS_VERIFY=1 (certificate dates). */
@@ -230,12 +230,12 @@
 /* 1 builds the read-only probe (env camera-se). Off by default: the chip is
  * not fitted yet. When off, none of its code is compiled. */
 #ifndef SMARTBIN_SE_ENABLE
-#define SMARTBIN_SE_ENABLE 0
+#define SMARTBIN_SE_ENABLE 1
 #endif
 /* 7-bit address, or 0 to probe the factory defaults 0x35 (Trust&GO), 0x36
  * (TrustFLEX), 0x60 (blank) and 0x38 (TrustMANAGER); see docs/security.md. */
 #ifndef SMARTBIN_SE_I2C_ADDR
-#define SMARTBIN_SE_I2C_ADDR 0
+#define SMARTBIN_SE_I2C_ADDR 0x60
 #endif
 
 /* ---- Ultrasonic sensor and LED ---- */
