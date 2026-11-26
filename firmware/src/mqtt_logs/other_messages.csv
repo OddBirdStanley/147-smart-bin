@@ -1,4 +1,0 @@
-received_at_california,topic,qos,retain,seq,temp_c,press_hpa,pot_pct,rssi,uptime_s,algorithm,signature,status,raw_payload
-2026-11-20T19:55:22-08:00,iot/T20/pubkey,0,True,,,,,,,,,,b70ff30f9336ccad30970380a52cd2661aac4d53c62a640a8576e330730d704a9df00970439aea1b4828a8ef47ab7d347a4566610d38bbc67e4ab84cdadad153
-2026-11-20T19:56:06-08:00,iot/T20/pubkey,0,False,,,,,,,,,,b70ff30f9336ccad30970380a52cd2661aac4d53c62a640a8576e330730d704a9df00970439aea1b4828a8ef47ab7d347a4566610d38bbc67e4ab84cdadad153
-2026-11-20T20:04:52-08:00,iot/T20/pubkey,0,False,,,,,,,,,,b70ff30f9336ccad30970380a52cd2661aac4d53c62a640a8576e330730d704a9df00970439aea1b4828a8ef47ab7d347a4566610d38bbc67e4ab84cdadad153

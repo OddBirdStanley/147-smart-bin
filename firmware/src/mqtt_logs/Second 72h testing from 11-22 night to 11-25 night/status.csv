@@ -1,0 +1,5 @@
+received_at_california,topic,qos,retain,seq,temp_c,press_hpa,pot_pct,rssi,uptime_s,algorithm,signature,status,raw_payload
+2026-11-22T23:51:19-08:00,iot/T20/status,0,True,,,,,,,,,offline,offline
+2026-11-22T23:51:25-08:00,iot/T20/status,0,False,,,,,,,,,online,online
+2026-11-22T23:51:47-08:00,iot/T20/status,0,False,,,,,,,,,offline,offline
+2026-11-22T23:51:48-08:00,iot/T20/status,0,False,,,,,,,,,online,online
