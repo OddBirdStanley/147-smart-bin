@@ -18,6 +18,7 @@ yet. See `firmware/README.md`.
 |---|---|
 | `firmware/` | PlatformIO project (Arduino-ESP32) for the ESP32 |
 | `firmware/nodered/` | Node-RED dashboard flow for the MQTT telemetry |
+| `firmware/db/` | PostgreSQL schema for the MQTT messages the logger receives |
 | `tinyML/` | Training of the trash/recyclable model the firmware embeds |
 | `tools/` | PC-side tools, including a mock of the bin's HTTP API |
 | `docs/PLAN.md` | Architecture, decisions, status |
