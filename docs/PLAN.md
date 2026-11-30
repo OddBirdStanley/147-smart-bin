@@ -32,7 +32,10 @@ The flow: the ultrasonic sensor sees an item within 15 cm → the LED goes on an
 the classifier labels the next camera frame trash or recyclable → MQTT telemetry
 (`item_detected`, `classification_complete`, `item_removed`, plus a heartbeat
 every 5 minutes) → the EMQX Cloud broker → the Node-RED dashboard. The topics and
-payload are in `API.md`.
+payload are in `API.md`. A logger on the laptop (`firmware/src/mqtt_logger.py`)
+appends every message to CSV files; `firmware/db/schema.sql` is the PostgreSQL
+database those messages are meant to go to instead (D16), and the logger does
+not write to it yet.
 
 Firmware (`firmware/`, PlatformIO): `setup()` starts the LED and the ultrasonic
 sensor, the buses, the optional SE probe, the capture task and its two frame
@@ -66,6 +69,7 @@ the bin opens its own access point (AP).
 | D13 | The collaborator's (fec3c49, 2026-11-11): an ultrasonic sensor triggers the classifier. A state machine in `loop()` (`updateSmartBin()`) waits for 2 readings in a row within `SMARTBIN_DETECT_DISTANCE_CM` (15 cm, 100 ms apart), turns the LED on, classifies once after 300 ms, turns the LED off, then waits until one reading (every 300 ms) is out of range. Trigger on GPIO 26, echo 27, LED 25 (`config.h`). | One classification per item, without the phone, and never the same item twice. Recorded by the lead on 2026-11-14 from the code; the sensor model and its voltage are open (Q13), and so is what the bin does with the result (Q16). |
 | D14 | The collaborator's (337fb95, 2026-11-12; 32ff4e5, 2026-11-13): the bin reports over MQTT to an EMQX Cloud broker on port 8883, from the course's Lab 5 template (PubSubClient; the TLS became D12's). Topics `iot/T20/telemetry` (JSON on each event and a 5-minute heartbeat, QoS 0, not retained) and `iot/T20/status` (retained `online`, Last Will `offline`). A Node-RED Dashboard 2 flow (`firmware/nodered/flows.json`) shows it and alerts when the bin goes offline. 32ff4e5 took the HTTP server out to free heap; D12 brought it back behind a switch, off by default. | The course's IoT pipeline: telemetry to a cloud broker, a dashboard and an offline alert. The Last Will lets the broker report a dead bin. Cost: no phone viewer in the default build, and an internet dependency. Recorded by the lead on 2026-11-14. |
 | D15 | The collaborator's (337fb95, 2026-11-12): the Wi-Fi and MQTT credentials are typed over Serial (`PROVISION`, `FORGET`, at boot within 3 s or while running) and kept in NVS (`Preferences`, namespace `iot-smartbin`), not in source or `secrets.h`. With none stored, `setup()` waits for them with no timeout. The course kit's `include/iot_*.h` came with it. | The Lab 5 template's way: no secrets in the repository, and one firmware image for any network and broker login. Cost: a bin without stored credentials does not boot unattended, and the values are plain text in flash (`docs/security.md`). Recorded by the lead on 2026-11-14. |
+| D16 | The MQTT messages go to a PostgreSQL database (`firmware/db/schema.sql`, 2026-11-30), one table per CSV file the logger writes today: `telemetry`, `signatures`, `status`, `other_messages`. The team's requirements, with three changes: the primary key is an `id` the database numbers, not `seq`; the logger's own MQTT login is `logger_username`, and the publisher has separate `publisher_clientid`/`publisher_username` columns that only the broker side (an EMQX rule) can fill; the bin's own telemetry fields are columns, not only part of `raw_payload`. `received_at` is a `TIMESTAMPTZ`; `raw_payload` is stored byte for byte. The view `telemetry_signed` pairs each telemetry row with its signature (same `seq`, the `/sig` topic, within 10 s); `device_pubkey` gives the latest public key. | `seq` restarts at 1 on every boot (it lives in RAM) and is missing from status and pubkey messages, so the two 72 h runs alone share seq 1–578. MQTT 3.1.1 does not tell a subscriber who published. The signature covers the exact payload bytes, so a JSON type, which reformats them, would break verification. Tested on PostgreSQL 17 with both 72 h runs: 1,553 of 1,553 telemetry rows paired with their signature, none twice, none across runs; `raw_payload` identical to the CSV. Cost: `mqtt_logger.py` still writes CSV only, and needs an insert per message plus the new columns. |
 
 ## Frozen contracts
 
@@ -198,3 +202,10 @@ the build check runs after that merge.
   dashboard, the course kit's headers, HTTP off by default, and the
   security notes. Decisions D13–D15 record the collaborator's design;
   Q13–Q18 are new.
+- 2026-11-30: `firmware/db/schema.sql`, the PostgreSQL schema for the MQTT
+  messages (D16), from the team's table list with a database-numbered key, the
+  publisher kept apart from the logger's login, and the telemetry fields as
+  columns. Checked by loading both 72 h test logs into PostgreSQL 17. The
+  logger does not write to it yet. The logs also show one failed
+  classification per run: `NO_FRAME` in the first, `CAMERA_ERROR` three
+  minutes into the second (2026-11-22 23:55:10 PST).
