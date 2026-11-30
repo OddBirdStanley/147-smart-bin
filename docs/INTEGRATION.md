@@ -396,8 +396,27 @@ console.
    - URL: `https://147smartbinuci.duckdns.org`
    - Headers: `X-Smartbin-Secret` = the secret from Stanley, and
      `Content-Type` = `application/json`
-   - If there is a TLS switch: on, with certificate verification on. The
-     certificate is an ordinary Let's Encrypt one.
+   - TLS: on, with server certificate verification on, and the CA
+     certificate set to `docs/emqx-ca.pem` (upload the file, or paste its
+     whole text: both certificates, BEGIN and END lines included). EMQX has
+     no built-in list of trusted roots, so with verification on and no CA
+     the connector fails with `options incompatible`,
+     `{verify,verify_peer}`, `{cacerts,undefined}`. If there is an SNI
+     field, set it to `147smartbinuci.duckdns.org`. Do not switch
+     verification off instead: the connector would then send the secret to
+     anyone who manages to answer for the name.
+
+   `docs/emqx-ca.pem` holds Let's Encrypt's two roots, both public:
+
+   | Root | SHA-256 fingerprint | Expires |
+   |---|---|---|
+   | ISRG Root X1 | `96:BC:EC:06:26:49:76:F3:74:60:77:9A:CF:28:C5:A7:CF:E8:A3:C0:AA:E1:1A:8F:FC:EE:05:C0:BD:DF:08:C6` | 2035-06-04 |
+   | ISRG Root X2 | `69:72:9B:8E:15:A8:6E:FC:17:7A:57:AF:B7:17:1D:FC:64:AD:D2:8C:2F:CA:8C:F1:50:7E:34:45:3C:CB:14:70` | 2040-09-17 |
+
+   The server's chain today: our certificate ← YE1 ← Root YE ← ISRG Root X2
+   ← ISRG Root X1. With only this file trusted, `openssl verify` accepts the
+   chain and curl connects (checked 2026-11-30); EMQX's own TLS library was
+   not tried.
 2. **One rule per topic**, four in all. The rule for telemetry:
 
    ```sql
@@ -510,7 +529,13 @@ Automatic:
 - Debian security updates, for the system, PostgreSQL, Caddy and Docker
   (`unattended-upgrades`).
 - The HTTPS certificate: Caddy renews it before it expires (the first one
-  runs to 2027-02-28).
+  runs to 2027-02-28). Let's Encrypt can change the chain at a renewal. If
+  the EMQX connector then fails with an unknown-CA error, list the chain:
+  ```
+  echo | openssl s_client -showcerts -connect 147smartbinuci.duckdns.org:443 -servername 147smartbinuci.duckdns.org 2>/dev/null | grep -E '^ *[0-9]+ s:|^ +i:'
+  ```
+  The root named on the last `i:` line must be in `docs/emqx-ca.pem`, and
+  the connector's CA field must hold the updated file.
 
 Someone's job:
 - **Reboot after kernel updates.** When `/var/run/reboot-required` exists,
