@@ -1,9 +1,8 @@
 # 147-smart-bin: integrating the database server
 
-Status 2026-11-30: the server is built and tested. Still to do: the ingest
-flows (section 3) and the EMQX integration (section 4), both the team's;
-and switching SSH to key-only login (DEPLOY.md step 1), which waits until
-Stanley has logged in once with the new key.
+Status 2026-11-30: the server is built and tested, and SSH takes keys only.
+Still to do, both the team's: the ingest flows (section 3) and the EMQX
+integration (section 4).
 
 This is the team's how-to. The plan and its decisions are in
 `docs/DEPLOY.md`; the tables are in `firmware/db/schema.sql`. This file holds

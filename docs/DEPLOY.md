@@ -1,8 +1,8 @@
 # 147-smart-bin: database server plan
 
-Status (2026-11-30): built and tested. Left: the switch to key-only SSH
-(step 1), the ingest flows (step 5) and the EMQX integration (step 6). The
-team's how-to is `docs/INTEGRATION.md`. Owner: Stanley. Steps are marked
+Status (2026-11-30): built and tested; SSH takes keys only. Left: the
+ingest flows (step 5) and the EMQX integration (step 6). The team's how-to
+is `docs/INTEGRATION.md`. Owner: Stanley. Steps are marked
 **You** (needs your accounts, money or a decision), **Claude** (done over
 SSH), or **Team** (the teammates' side).
 
@@ -72,18 +72,18 @@ Ports: open to the internet 22 (SSH), 80 and 443 (Caddy). Bound to
    `getpwuid` preload shim for the last one.
 5. Decide the items under *Open decisions*.
 
-### 1. Base server (Claude): done 2026-11-30, SSH switch pending
+### 1. Base server (Claude): done 2026-11-30
 
 Updates; a sudo user; SSH by key only, no root login; automatic security
 updates; host firewall allowing only 22, 80, 443.
 
 Done: Vultr VC2 (1 vCPU, 1 GB RAM, 23 GB disk), Debian 13, `linuxuser` with
 your key and sudo without a password, `ufw` 22/80/443, `unattended-upgrades`
-on. The key-only switch is written to
-`/etc/ssh/sshd_config.d/10-smartbin.conf.pending` but not active: the VPS
-came with no key and with password and root login on, and Claude cannot test
-your key (the sandbox does not see your ssh-agent). It goes live after you
-reconnect the socket as `linuxuser` with the key.
+on. The VPS came with no key and with password and root login on, and Claude
+cannot test your key (the sandbox does not see your ssh-agent), so the
+key-only switch (`/etc/ssh/sshd_config.d/10-smartbin.conf`) went live only
+after you had logged in as `linuxuser` with the key. Checked from outside:
+root and `linuxuser` are both offered `publickey` only.
 
 ### 2. PostgreSQL (Claude): done 2026-11-30
 
