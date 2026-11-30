@@ -1,10 +1,12 @@
--- 147-smart-bin: database for the MQTT messages that the logger
--- (firmware/src/mqtt_logger.py) receives. There is one table for each CSV
--- file the logger writes today.
+-- 147-smart-bin: database for the bin's MQTT messages. EMQX posts each
+-- message over HTTPS to Node-RED, which inserts it here (docs/DEPLOY.md).
+-- The CSV files of the old laptop logger (firmware/src/mqtt_logger.py) can
+-- be imported too. There is one table per message kind, the same four the
+-- logger writes.
 --
 -- Dialect: PostgreSQL 13 or newer. Hosted PostgreSQL (Supabase, Neon, RDS
 -- and so on) works the same way. Tested on PostgreSQL 17 with both 72 h
--- test logs (1,553 telemetry messages). The logger does not write here yet.
+-- test logs (1,553 telemetry messages).
 --
 -- To create the tables in an empty database:
 --   psql -d <database> -v ON_ERROR_STOP=1 -f firmware/db/schema.sql
@@ -16,25 +18,29 @@
 --                       uint32_t seqNo = 0), and the two 72 h runs already
 --                       share seq 1..578. Status and pubkey messages carry no
 --                       seq at all.
---   received_at         when the logger received the message. TIMESTAMPTZ
---                       stores the moment itself; to show California time use
---                       received_at AT TIME ZONE 'America/Los_Angeles'. The
---                       logger can pass its ISO string, offset included
---                       ('2026-11-22T23:52:03-08:00').
---   logger_username     the MQTT login of the subscriber that stored the row,
---                       for example 'PythonLoggerCredential'. This is NOT the
---                       publisher: MQTT 3.1.1 does not tell a subscriber who
---                       published a message.
---   publisher_clientid  the publisher, when the writer knows it. The bin
---   publisher_username  connects as 'smartbin-XXXXXXXX'. Only something on
---                       the broker side (an EMQX rule) can fill these; the
---                       Python logger leaves them NULL.
---   topic, qos, retain  as delivered to the logger. qos is the lower of the
---                       publish QoS and the logger's subscription (0 today).
---                       retain = true means the broker replayed a stored
---                       message when the logger subscribed. Live messages
---                       always arrive with retain = false, even the ones the
---                       bin publishes as retained.
+--   received_at         when the broker received the message: the EMQX
+--                       rule's publish_received_at (milliseconds since 1970,
+--                       the broker's clock), stored with
+--                       to_timestamp(ms / 1000.0). Imported CSV rows use the
+--                       logger's ISO string, offset included
+--                       ('2026-11-22T23:52:03-08:00'). TIMESTAMPTZ stores the
+--                       moment itself; to show California time use
+--                       received_at AT TIME ZONE 'America/Los_Angeles'.
+--   received_via        how the row arrived: 'emqx-http' (the default: the
+--                       EMQX HTTP integration through Node-RED) or
+--                       'csv-import' (the old logger's CSV files).
+--   publisher_clientid  the publisher, from the EMQX rule (clientid,
+--   publisher_username  username). The bin connects as 'smartbin-XXXXXXXX'.
+--                       NULL for imported CSV rows: MQTT 3.1.1 does not tell
+--                       a subscriber who published a message.
+--   topic, qos, retain  the publish as the broker received it, from the EMQX
+--                       rule (topic, qos, flags.retain). retain = true means
+--                       the bin published the message as retained. The rule
+--                       fires on publish, so nothing is replayed. Imported
+--                       CSV rows keep the logger's view instead: qos is the
+--                       lower of the publish QoS and the logger's
+--                       subscription (0), and retain = true means the broker
+--                       replayed a stored message when the logger subscribed.
 --   raw_payload         the payload exactly as received. TEXT rather than
 --                       JSONB, because the signature covers these exact
 --                       bytes and JSONB would reformat them.
@@ -48,7 +54,7 @@ BEGIN;
 CREATE TABLE telemetry (
     id                    BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     received_at           TIMESTAMPTZ NOT NULL DEFAULT now(),
-    logger_username       TEXT        NOT NULL,
+    received_via          TEXT        NOT NULL DEFAULT 'emqx-http',
     publisher_clientid    TEXT,
     publisher_username    TEXT,
     topic                 TEXT        NOT NULL,
@@ -76,7 +82,7 @@ CREATE INDEX telemetry_seq_idx         ON telemetry (seq);
 CREATE TABLE signatures (
     id                 BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     received_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
-    logger_username    TEXT        NOT NULL,
+    received_via       TEXT        NOT NULL DEFAULT 'emqx-http',
     publisher_clientid TEXT,
     publisher_username TEXT,
     topic              TEXT        NOT NULL,
@@ -94,7 +100,7 @@ CREATE INDEX signatures_seq_idx ON signatures (seq);
 CREATE TABLE status (
     id                 BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     received_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
-    logger_username    TEXT        NOT NULL,
+    received_via       TEXT        NOT NULL DEFAULT 'emqx-http',
     publisher_clientid TEXT,
     publisher_username TEXT,
     topic              TEXT        NOT NULL,
@@ -111,7 +117,7 @@ CREATE INDEX status_received_at_idx ON status (received_at);
 CREATE TABLE other_messages (
     id                 BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     received_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
-    logger_username    TEXT        NOT NULL,
+    received_via       TEXT        NOT NULL DEFAULT 'emqx-http',
     publisher_clientid TEXT,
     publisher_username TEXT,
     topic              TEXT        NOT NULL,
@@ -155,7 +161,10 @@ ORDER BY topic, received_at DESC, id DESC;
 
 COMMIT;
 
--- Suggested login for the logger: it can add rows but cannot read or change
--- them. Run as the database owner and choose your own password:
---   CREATE ROLE smartbin_logger LOGIN PASSWORD '...';
---   GRANT INSERT ON telemetry, signatures, status, other_messages TO smartbin_logger;
+-- Logins (docs/DEPLOY.md step 2): smartbin_writer for Node-RED can add rows
+-- but cannot read or change them; smartbin_reader for analysis can only read.
+-- Run as the database owner. Passwords are set on the server and never kept
+-- in the repository.
+--   GRANT INSERT ON telemetry, signatures, status, other_messages TO smartbin_writer;
+--   GRANT SELECT ON ALL TABLES IN SCHEMA public TO smartbin_reader;
+--   ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO smartbin_reader;
